@@ -14,10 +14,11 @@ import { createComments } from '../plugin/lib/comments.mjs';
 import { fileIdOf } from '../plugin/lib/files.mjs';
 import { runGit } from '../plugin/lib/find-files.mjs';
 import { seatOf, takenAway } from '../plugin/lib/gone.mjs';
-import { createLost, namesIn } from '../plugin/lib/lost.mjs';
+import { createLost } from '../plugin/lib/lost.mjs';
 import { proposalsFor } from '../plugin/lib/proposals.mjs';
 import { inLine } from '../plugin/lib/turns.mjs';
 import { treeOf } from './support/carry-world.mjs';
+import { failLink } from './support/faults.mjs';
 import { SAMPLE, mockCoda, readLines, request, tempDir, workspaceOf } from './support/mock-coda.mjs';
 
 const DAY = 86_400_000;
@@ -30,6 +31,15 @@ const BY_INODE = await stat('/.vol').then(() => true, () => false);
 const counts = { skip: !BY_INODE && '这个系统不能按 inode 问，从不倒计时' };
 /** 卡在管道上的读靠整条用例的期限发现，不另外计时：列表先要跑 git，机器忙时要多久说不准。到点开一下管道放它走，不然进程退不出。 */
 const letGo = (t, pipe) => t.signal.addEventListener('abort', () => closeSync(openSync(pipe, 'r+')));
+
+/** 临时目录那块盘把这两个名字当成同一个吗。 */
+const alike = async (a, b) => {
+  const dir = await tempDir('lost-disk-');
+  await writeFile(join(dir, a), '');
+  return stat(join(dir, b)).then(() => true, () => false);
+};
+const FOLDS = await alike('case.md', 'Case.md');
+const sigma = { skip: !(await alike('ος.md', 'ΟΣ.md')) && '这块盘分大小写，两个名字本来就能并存', timeout: 60_000 };
 
 const TEXTS = {
   'docs/计划.md': '# 发布计划\n\n先备份。\n',
@@ -294,7 +304,7 @@ test('文件夹是通到工作目录外面的链接：外面那份一字不差�
       await writeFile(join(env.root, '外面/计划.md'), env.last);
     }
     await symlink(join(env.root, '外面'), join(env.main, 'docs'));
-    assert.deepEqual((await env.list()).map((one) => one.id), [env.id], String(put));
+    assert.deepEqual((await env.list()).map((one) => [one.id, one.taken]), [[env.id, undefined]], '外面有没有同名的不去看');
     for (const again of [false, true]) await assert.rejects(env.ask('/back', { id: env.id, rename: again }), { code: 'outside_workspace' });
     // 通到工作目录里面别处的，打开的是另一个文件，也不算
     await rm(join(env.main, 'docs'));
@@ -317,21 +327,77 @@ test('换了名字放回来，只提交了新名字的那份又归档：接走�
   assert.deepEqual((await env.list()).map((one) => one.id), [env.id]);
 });
 
-test('有没有同名的只有一种算法：不分大小写、不分重音拆没拆开，磁盘分不分大小写都一样', async (t) => {
-  const dir = await tempDir('lost-names-');
-  await writeFile(join(dir, 'case.md'), '');
-  await writeFile(join(dir, 'caf\u00e9.md'), '');
-  await mkdir(join(dir, '文件夹.md'));
-  const has = await namesIn(dir);
-  assert.deepEqual(['Case.md', 'case.md', 'cafe\u0301.md', '文件夹.md', 'case 2.md'].map(has), [true, true, true, true, false]);
-
+test('有没有同名的问那块磁盘：只差大小写的，它当成一个就写明有同名的，当成两个就并存；文件夹、断了的链接也算占着', async (t) => {
   const env = await world(t);
   await env.tree('a');
-  const { id } = await env.work('a', 'Case.md');
+  const { id, last } = await env.work('a', 'Case.md');
   await env.leave('a');
   await writeFile(join(env.main, 'case.md'), '# 小写的\n');
+  assert.deepEqual((await env.list()).map((one) => [one.id, one.taken]), [[id, FOLDS || undefined]]);
+  assert.deepEqual(await env.ask('/back', { id }), FOLDS ? { taken: true } : { path: 'Case.md' });
+  if (!FOLDS) assert.equal(await readFile(join(env.main, 'Case.md'), 'utf8'), last);
+  assert.equal(await readFile(join(env.main, 'case.md'), 'utf8'), '# 小写的\n');
+
+  const other = await away(t);
+  await mkdir(join(other.main, 'docs/计划.md'), { recursive: true });
+  await symlink('没有这个文件', join(other.main, 'docs/计划 2.md'));
+  assert.deepEqual((await other.list()).map((one) => one.taken), [true]);
+  assert.deepEqual(await other.ask('/back', { id: other.id }), { taken: true });
+  assert.deepEqual(await other.ask('/back', { id: other.id, rename: true }), { path: 'docs/计划 3.md' });
+});
+
+/** 放文件的那一步走了太多回就断开：没有尽头的重来在这里红，不卡住。 */
+const few = (env, act = () => {}) => {
+  let times = 0;
+  env.steps = async (name) => {
+    if (name !== 'file') return;
+    if ((times += 1) > 5) throw new Error('放文件没有尽头地重来');
+    await act(times);
+  };
+};
+
+test('磁盘当成同一个、我们看着不一样的名字（ΟΣ.md 和 ος.md）：写明有同名的；换名字时一样往后数，不在一个名字上打转', sigma, async (t) => {
+  const env = await world(t);
+  await env.tree('a');
+  const { id, last } = await env.work('a', 'ΟΣ.md');
+  await env.leave('a');
+  await writeFile(join(env.main, 'ος.md'), '# 这里的\n');
+  few(env);
   assert.deepEqual((await env.list()).map((one) => [one.id, one.taken]), [[id, true]]);
   assert.deepEqual(await env.ask('/back', { id }), { taken: true });
+  await writeFile(join(env.main, 'οσ 2.md'), '# 这里的第二份\n');
+  assert.deepEqual(await env.ask('/back', { id, rename: true }), { path: 'ΟΣ 3.md' });
+  assert.equal(await readFile(join(env.main, 'ΟΣ 3.md'), 'utf8'), last);
+  assert.deepEqual([await readFile(join(env.main, 'ος.md'), 'utf8'), await readFile(join(env.main, 'οσ 2.md'), 'utf8')], ['# 这里的\n', '# 这里的第二份\n']);
+});
+
+for (const [mine, theirs, options] of [['计划', '计划', {}], ['ΟΣ', 'οσ', sigma]]) {
+  test(`要写 ${mine}.md 的那一刻冒出 ${theirs}.md：原名的说有同名的，换名字的接着试下一个`, options, async (t) => {
+    const env = await world(t);
+    await env.tree('a');
+    const { id, last } = await env.work('a', `${mine}.md`);
+    await env.leave('a');
+    const file = (name) => join(env.main, `${name}.md`);
+    few(env, () => writeFile(file(theirs), '# 刚建的\n'));
+    assert.deepEqual(await env.ask('/back', { id }), { taken: true });
+    few(env, (times) => times < 3 && writeFile(file(`${theirs} ${times + 1}`), '# 刚建的\n'));
+    assert.deepEqual(await env.ask('/back', { id, rename: true }), { path: `${mine} 4.md` });
+    assert.equal(await readFile(file(`${mine} 4`), 'utf8'), last);
+    for (const name of ['', ' 2', ' 3']) assert.equal(await readFile(file(theirs + name), 'utf8'), '# 刚建的\n');
+  });
+}
+
+test('磁盘两次答得不一样（看着没有，写时说有）、一千个名字都占着：说清楚就停，什么都不留', { timeout: 60_000 }, async (t) => {
+  const env = await away(t);
+  few(env);
+  const undo = failLink((path) => path.startsWith(join(env.main, 'docs')), 'EEXIST');
+  t.after(undo);
+  for (const rename of [false, true]) await assert.rejects(env.ask('/back', { id: env.id, rename }), { code: 'unavailable', message: /磁盘/ });
+  assert.deepEqual(await readdir(join(env.main, 'docs')), []);
+  undo();
+  await Promise.all(Array.from({ length: 1000 }, (_, n) => writeFile(join(env.main, `docs/计划 ${n + 1}.md`), '')));
+  await assert.rejects(env.ask('/back', { id: env.id, rename: true }), { code: 'unavailable', message: /同名的太多/ });
+  assert.deepEqual(await env.ask('/back', { id: env.id }), { path: 'docs/计划.md' });
 });
 
 for (const [path, second, third] of [['docs/计划.md', 'docs/计划 2.md', 'docs/计划 3.md'], ['图/流程.board.json', '图/流程 2.board.json', '图/流程 3.board.json'], ['说明.htm', '说明 2.htm', '说明 3.htm']]) {
