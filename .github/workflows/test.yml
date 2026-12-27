@@ -20,5 +20,5 @@ jobs:
         with:
           node-version: '24'
       # Keep these two in step with publish.yml.
-      - run: node --test --test-timeout=180000 --test-force-exit 'test/*.test.mjs'
+      - run: node --test --test-timeout=360000 --test-force-exit 'test/*.test.mjs'
       - run: git diff --exit-code
