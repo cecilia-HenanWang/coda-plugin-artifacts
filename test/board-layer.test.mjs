@@ -5,6 +5,7 @@ import { boardFormat } from '../plugin/lib/formats/board.mjs';
 import { layerPart, partLayer } from '../plugin/lib/oa/board-core.mjs';
 import { baselineEnv } from './support/baseline.mjs';
 import { FILE } from './support/env.mjs';
+import { readEvents, request } from './support/mock-coda.mjs';
 import { random } from './support/random.mjs';
 
 const svg = (...layers) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">${layers.join('')}</svg>`;
@@ -119,4 +120,28 @@ test('大插图上的一层批注走版本记录：改别的层不提示，改�
   assert.equal(await notice(), undefined);
   await person(picture('#444', '#333'));
   assert.equal((await notice()).changed.length, 1);
+});
+
+test('指着一层走工具：别的层改了圈不收，这一层改了才收；人点着一层时问得到是哪一层', async (t) => {
+  const env = await baselineEnv(t);
+  const picture = (sky, land) => image(svg(layer('天空', sky), layer('地', land)));
+  await env.call('write', { file: FILE, writes: [{ op: 'set', path: 'elements/pic', data: picture('#111', '#222'), ifMatch: null }] });
+  const controller = new AbortController();
+  const response = await request(env.handler, 'GET', `/files/${env.id}/events?view=a`, undefined, { signal: controller.signal });
+  const stream = readEvents(response, controller);
+  t.after(() => stream.close());
+  await env.svc('POST', `/files/${env.id}/focus`, { view: 'a', n: 1, version: (await env.buffer.snapshot(env.id)).version, session: 's1', visible: true, idle: 0, seeing: { x: 0, y: 0, w: 800, h: 600, zoom: 1, ids: ['pic'] }, selected: { ids: ['pic'], part: 'layers/天空' } });
+  const [seen] = (await env.call('focus', {})).open;
+  assert.match(seen.selected.where, /「天空」这一层（layers\/天空）$/);
+  assert.equal(seen.selected.part, 'layers/天空');
+  const lit = async () => (await env.svc('GET', `/files/${env.id}/focus`)).body.point?.spots.map((spot) => spot.location.part);
+  const person = (data) => env.buffer.write(env.id, [{ op: 'set', path: 'elements/pic', data }], { actor: 'person', session: 's2' });
+  assert.equal((await env.call('point', { file: FILE, at: ['pic/layers/天空', 'pic/layers/地'] })).shown, true);
+  assert.deepEqual(await lit(), ['layers/天空', 'layers/地']);
+  await person(picture('#111', '#333'));
+  assert.deepEqual(await lit(), ['layers/天空'], '改了地，只收地那一圈');
+  await person({ ...picture('#111', '#333'), x: 500, style: 'comic' });
+  assert.deepEqual(await lit(), ['layers/天空'], '挪图、换画风不算');
+  await person(picture('#444', '#333'));
+  assert.equal(await lit(), undefined);
 });

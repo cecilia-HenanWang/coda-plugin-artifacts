@@ -98,7 +98,7 @@ export function useBoardSaidNote(thread: CommentThread): SaidNote | null {
   const elements = useShownBoard((state) => state.board.content.elements);
   const words = maybeSession()?.words;
   const place = saidPlace(thread.location);
-  const element = place && elements.find((one) => one.id === place.id);
+  const element = place ? elements.find((one) => one.id === place.id) : undefined;
   const layer = place && partLayer(place.part);
   if (element && typeof layer === 'string') {
     const found = onlyLayer(element, layer);
