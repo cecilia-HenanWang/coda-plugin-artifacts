@@ -35,7 +35,7 @@ import { mergePatch } from './merge-patch.mjs';
 import { changedPaths } from './changed-paths.mjs';
 import { CHECKPOINT_EVERY, DISK, EMPTY_LOG_SINCE, OPERATION, WRITTEN, WRITING, bookOf, checkVersion, compactStateAt, documentAt, itemFacts, readHistory, receiptOf, receiptsOf, stateAt, writeSnapshot } from './history.mjs';
 import { blobStore, compact } from './blobs.mjs';
-import { carryFrom, findPredecessor } from './carry.mjs';
+import { carryFrom, carryKept, findKept, findPredecessor } from './carry.mjs';
 import { fits } from './text/spans.mjs';
 import { inLine } from './turns.mjs';
 
@@ -204,6 +204,10 @@ export function createBuffer({ host, state, writeDelayMs = 300, idleMs = 10 * 60
   async function carryOn(meta, text, take) {
     try {
       const found = take ?? await findPredecessor(state, meta, text);
+      if (!found) {
+        const from = await findKept(state, meta, text);
+        if (from) await inLine(fileDir(state, from), () => carryKept(state, meta.id, from));
+      }
       if (!found || !(take || found.auto)) return false;
       return await inLine(fileDir(state, found.from), () => carryFrom(state, meta, found, { ...(carrying ? { step: carrying } : {}), flipped: () => replaced(meta.id) }));
     } catch (error) {

@@ -32,6 +32,7 @@ import { decodeDataUrl, elementForAgent, elementSummary as summary, isImageSourc
 import { formatOf } from './formats/index.mjs';
 import { checkVersion, groupVersions, readHistory, shownAt, stateAt, submissionAt, withInputs } from './history.mjs';
 import { parseItem } from './items.mjs';
+import { keptFor } from './kept.mjs';
 import { createNotices } from './notice.mjs';
 import { reverted } from './proposal/reach.mjs';
 import { checkProposal } from './proposal/schema.mjs';
@@ -121,6 +122,7 @@ export async function registerTools(host, { buffer, comments, proposals = propos
   const recordedFile = (input, session) => buffer.recorded({ session, path: input.file });
   const state = host.stateDir;
   const runtime = runtimeFor(buffer, state);
+  const kept = keptFor(buffer, state);
   // 改动告知和锚点提示（notice.mjs）：读取位置存在状态目录里，和视图的路由共用同一份存储（seen.mjs 的 seenFor）。
   const notices = createNotices({ state, buffer, comments, toolName: host.toolName });
   // 一个文件的某一版（先核对版本在不在）。
@@ -344,7 +346,7 @@ export async function registerTools(host, { buffer, comments, proposals = propos
         for (const { session: from, away, old, trying, version, at, seeing, selected, lost } of views) {
           // 位置和它照的那一版是一对：只拿那一版的内容说。不知道是哪一版、那一版读不出，就只交行号、编号、原话。
           const documents = await shownAt(state, id, version);
-          found.push({ at, view: {
+          found.push({ at, id, keeps: format.keeps, view: {
             file: meta.path, ...(version === null ? {} : { version }), ago: Math.max(0, Math.round((Date.now() - at) / 1000)),
             ...(from === session ? { here: true } : {}), ...(away ? { away } : {}), ...(old ? { old } : {}), ...(trying ? { trying } : {}),
             ...(trying && version === null ? { note: `正在试「${trying}」的效果，画面不是任何一版` } : {}),
@@ -353,7 +355,16 @@ export async function registerTools(host, { buffer, comments, proposals = propos
           } });
         }
       }
-      return { open: found.sort((a, b) => b.at - a.at).map(({ view }) => view) };
+      found.sort((a, b) => b.at - a.at);
+      // 网页自己记住的：同一份开着几个画面时，只放在最近动过的那一条上。
+      const told = new Set();
+      for (const one of found) {
+        if (told.has(one.id) || !one.keeps) continue;
+        told.add(one.id);
+        const remembered = await kept.forAgent(one.id);
+        if (remembered) one.view.kept = remembered;
+      }
+      return { open: found.map(({ view }) => view) };
     },
     // 只指：在开着这份文件的画面上亮出几处。全找得到才亮；一处一个锚，好一处一处地收。
     async point(input, session) {

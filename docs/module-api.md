@@ -38,6 +38,7 @@ files/<文件编号>/
   deliveries.jsonl 投递记录，一行一次（第 10 节）
   runtime.json     整份依据和采纳告知 { v: 1, sessions: { <会话>: { basis?, tag?, whole?, heard?, at } } }（第 14 节；`tag` 是依据那一版那一批的编号，`whole` 是最近一次把整份看全时的版本号，第 11 节）。最多 200 个会话；写不进只留警告；不存在、内容坏了、读不出来都当没有记录（第 11 节）
   seen.json        读取位置：每个读者（助手会话、视图）上次被告知到哪个版本 { v, agents, views }（第 13 节）。0.1.4 及以前没有，读到当没有位置
+  kept.json        网页自己记住的东西 { v, cleared, at, items, state? }（第 20 节），只有网页有。旧版插件不认识，不读不写不删
 replaced/<文件编号>-<时间>/
                    接过上一份的记录时换下来的那一本，原样留着，不自动删（第 17 节）
 carrying/<文件编号>-<随机>/
@@ -2111,6 +2112,7 @@ applyWrites(docs, writes, { isPath: (path) => isPath(path) && isPersisted(path),
 | 批注账的线程、走完的轮次、`writers`、`reached`、`followed` | 抄 | 抄 |
 | 没走完的轮次、待交队列 | 抄：和同一个目录里会话归档以后一样，停在原样 | 不抄：那边还在做。送到过的几句记进 `reached`，线程不再是已交出 |
 | `proposals.json` | 抄 | 抄 |
+| `kept.json`（第 20 节） | 抄，`cleared` 取两边大的加一；那边没有就留这一份自己的 | 同左 |
 | `deliveries.jsonl` | 抄，和这一份自己的并在一起按 `at` 排（最近一次投递看的是最后一行），一样的行只留一行，读不出 `at` 的排最前 | 不抄，留着这一份自己的 |
 | `snapshots/`、`runtime.json`、`seen.json` | 不抄：前一个是缓存，后两个按会话记 | 同左 |
 
@@ -2382,3 +2384,43 @@ applyWrites(docs, writes, { isPath: (path) => isPath(path) && isPersisted(path),
 - 没放成时，为它建的空文件夹可能留下。
 - 电脑的日期被拨到一个月以后，会当成到期，把记录清掉。
 - 放到一半进程没了：文件已经放好，记录也还在。原名放的，打开它就照第 17 节接上；换了名字放的，要再点一次，会多出一份。
+
+## 20. 网页自己记住的东西
+
+人在网页里拨过的样子（`localStorage`、`boardEmbed` 存的那一份）跟着文件存，关掉、换画面、重启插件以后还在。模块这一半在 `lib/kept.mjs`，框里那一段在 `editor-kit/src/frame/boot.ts`，页面那一头在 `view/host/capabilities/kept.mjs`。`sessionStorage` 不存，白板里的网页卡片照旧只在内存里。
+
+```json
+{ "v": 1, "cleared": 0, "at": "…", "items": [["count", "3"]], "state": "{\"tab\":2}" }
+```
+
+- `items` 是 `localStorage`，用成对的数组：名字可以叫 `__proto__`。`state` 是 `boardEmbed` 存的 JSON 文字，没有就不写。`cleared` 是清过几次。
+- **上限**按字数（`.length`）：`localStorage` 名字和值合计 245,760，`boardEmbed` 16,384（和网页卡片一样）。放不下时那一次改的都不存，盘上留着上一次放得下的，网页里照常用。
+- 单独一个文件，不进版本记录、不进诊断。写坏了当没有，下次整份重写；`v` 不认识的当没有，也不写；一时读不出报 `unavailable`，不写。
+
+### 路由
+
+| 路由 | 做什么 |
+| --- | --- |
+| `GET /files/<编号>/kept` | `{ rev, cleared, items, state }` |
+| `POST /files/<编号>/kept` | `{ view, n, cleared, set?: [[名字, 值]…], drop?: [名字…], state?, over? }` → `{ rev, cleared, stale?, over? }`。按项合，谁后存到算谁的 |
+| `POST /files/<编号>/kept/clear` | `{ view }` → `{ rev, cleared }`：写一份空的，`cleared` 加一，不删文件 |
+
+- 不是网页的文件没有这几条（`not_found`）。
+- 存了、清了，事件流里推 `{ type: 'kept', by: <画面> }`，不带内容，别的画面自己来取。
+- `cleared` 对不上的不收，回答 `stale`：别处清掉以后，还开着的画面手里是旧值，下一秒就会写回来。它见到 `stale` 就整页重来。
+- `n` 是这个画面第几次存，晚到的旧的一次不算；没写成的那一次不记号，同一个号再来照收。
+- `rev` 只往前走，换了进程也不倒退。页面据此认出「取的时候我那次还没存到」的回答，重取。
+- `over`：网页记的超了，框里不送内容，只说一声；模块合起来超了也算。
+
+### 归档以后接着用
+
+- 有上一份可接的，跟着整本过来（第 17 节）。
+- 没有上一份可接、这里也没记过的，另找一次（`carry.mjs` 的 `findKept`）：人只拨了拨，没留批注、也没有助手的版本，第 17 节那一趟不认，而这最常见。
+  - 要同时满足：同一个项目、同一个相对路径，那边的目录没了，**文件现在的内容和那边记录里最后的样子一字不差**。几份都行时用最近记的那一份。
+  - 不一样就不抄，从头开始：没合并就归档的，把给另一版网页记的套到这一版上会错。
+- 两处用同一个 `copyKept` 去抄。
+
+### 助手看到的
+
+- `focus` 的回答里，网页那一条多一项 `kept`：`{ note, localStorage?, boardEmbed?, over? }`，值原样是字。同一份文件开着几个画面时只放在最近动过的那一条上；没记东西就没有这一项。整项超过 2000 字时，长的只给 `{ length }`，放不下的几项只说有几个（`more`），另带 `cut` 一句。
+- `text@1` 的 `write` 写成网页以后，回答里带 `kept`：记着的名字，最多十个，不给值；没记就没有。改了默认值、画面上却还是旧样子时，从这里看得出来。
