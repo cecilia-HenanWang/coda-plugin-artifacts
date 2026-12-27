@@ -37,6 +37,7 @@ import { currentMeasures, shownMeasures } from '../state/measures.ts';
 import { seenBoard } from '../state/shown-board.ts';
 import { useTool } from '../state/tool.ts';
 import { anchorPlace, areaCommentDraft, isCommentDraft, pointCommentDraft, threadAnchor, type BoardAnchor, type CommentDraft } from './comment-places.ts';
+import { droppedPart } from './layer-spot.ts';
 import { cellAtClient, partDraft, postingWords } from './say-words.ts';
 import { cellPart } from '@openartifactsai/whiteboard-core';
 import { currentSight } from './current-view-context.ts';
@@ -198,9 +199,22 @@ export function anchorAtBoard(point: Point): CommentDraft {
   return draftAt({ x: at.x + (bounds?.left ?? 0), y: at.y + (bounds?.top ?? 0) }, point);
 }
 
+/**
+ * What a thread dropped at a board point is then on. One on a drawing's layer, dropped on the same drawing, is on
+ * the layer there (else on the whole drawing); any other goes where a new pin would.
+ */
+function droppedAnchor(id: string, point: Point): CommentDraft {
+  const { elements } = seenBoard();
+  const measures = shownMeasures();
+  const target = boardPointTarget(point.x, point.y, elements, measures).selected[0];
+  const part = droppedPart(useComments.getState().threads.find((thread) => thread.id === id)?.location, target, point);
+  if (part === undefined) return anchorAtBoard(point);
+  return (part !== null && target !== undefined ? partDraft(target, part, null) : undefined) ?? pointCommentDraft(point, elements, measures, useCamera.getState().camera.zoom);
+}
+
 /** Moves a thread's pin to a board point (re-anchoring it to what is there). */
 export function moveThread(id: string, point: Point): Promise<void> {
-  return boardComments.move(id, anchorAtBoard(point));
+  return boardComments.move(id, droppedAnchor(id, point));
 }
 
 /** The open (unresolved) threads. */

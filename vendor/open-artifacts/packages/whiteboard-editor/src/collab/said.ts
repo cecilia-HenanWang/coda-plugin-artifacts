@@ -8,7 +8,7 @@ import { useMemo } from 'react';
 import { create } from 'zustand';
 import { MAYBE, saidNote, type SaidNote } from '@openartifactsai/editor-kit';
 import type { CommentThread, JsonRecord, TextRange, TextTools } from '@openartifactsai/runtime';
-import { partCell, partText, type BoardElement } from '@openartifactsai/whiteboard-core';
+import { onlyLayer, partCell, partLayer, partText, type BoardElement } from '@openartifactsai/whiteboard-core';
 import { wholeGraphemes, type SaidRange } from '../elements/said-pieces.ts';
 import { maybeSession } from '../services/session.ts';
 import { useLookingBack } from '../state/looking-back.ts';
@@ -98,8 +98,14 @@ export function useBoardSaidNote(thread: CommentThread): SaidNote | null {
   const elements = useShownBoard((state) => state.board.content.elements);
   const words = maybeSession()?.words;
   const place = saidPlace(thread.location);
+  const element = place && elements.find((one) => one.id === place.id);
+  const layer = place && partLayer(place.part);
+  if (element && typeof layer === 'string') {
+    const found = onlyLayer(element, layer);
+    if (!found) return { before: '原来说的那一层找不到了', said: '', after: '' };
+    return found.layer.hidden ? { before: '在藏着的那一层上', said: '', after: '' } : null;
+  }
   if (!place || !words) return null;
-  const element = elements.find((one) => one.id === place.id);
   const text = partText(element, place.part);
   // Its row or column went: the comment is on the table now.
   if (element && text === null && partCell(place.part)) return { before: '原来说的那一格已经删掉了', said: '', after: '' };

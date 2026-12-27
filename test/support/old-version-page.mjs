@@ -16,7 +16,7 @@ export const load = editorSource({
   [`${EDITOR}services/viewport`]: 'export const cameraGliding = () => false, glideCamera = () => {}, stopCameraGlide = () => {};',
   [`${EDITOR}services/shell`]: 'export const setShellReport = () => {}, onShellCommand = () => () => {}, useShellDraws = { getState: () => ({ framed: false }) };',
   [`${EDITOR}services/agent`]: 'export const askedRecently = () => false, useAgent = { getState: () => ({ busy: false }), subscribe: () => () => {} };',
-  [`${EDITOR}services/drawing-layers`]: 'export const setLayerHistory = () => {}, enterLayerAt = () => false, pressWhilePicked = () => false;',
+  [`${EDITOR}services/drawing-layers`]: 'export const setLayerHistory = () => {}, enterLayerAt = () => false, pressWhilePicked = () => false; export const layeredDrawing = () => undefined, pickedDrawingLayer = layeredDrawing, topLayerAt = layeredDrawing;',
   [`${EDITOR}services/table-edits`]: 'export const setTableEditor = () => {}, flushTableCell = () => {}, tableEditor = () => null;',
   [`${EDITOR}services/host-sync`]: 'export const reportHostSync = () => {};',
   [`${EDITOR}services/storage-scope`]: 'export const boardScope = () => String(Math.random());',

@@ -56,6 +56,7 @@ export * from './drawn-svg/svg-geometry.ts';
 export * from './drawn-svg/restyle.ts';
 export * from './drawn-svg/contrast.ts';
 export * from './drawn-svg/looks.ts';
+export * from './drawn-svg/layer-part.ts';
 export * from './drawn-svg/layers.ts';
 export * from './drawn-svg/layer-edits.ts';
 export * from './text/inline-markdown.ts';

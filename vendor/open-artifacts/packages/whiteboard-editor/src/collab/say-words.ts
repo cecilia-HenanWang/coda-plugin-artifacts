@@ -9,9 +9,12 @@
  */
 
 import {
+  ANCHOR_KIND_LABELS,
   describeAnchorForAgent,
   elementBounds,
   encodeCommentAnchor,
+  onlyLayer,
+  partLayer,
   partText,
   type BoardElement,
 } from '@openartifactsai/whiteboard-core';
@@ -76,10 +79,30 @@ export function cellAtClient(x: number, y: number): { id: string; row: string; c
   return null;
 }
 
-/** The draft of a comment on a part: `picked` words of it, or (a table cell) all of it. */
+/** The draft of a comment on one layer of a drawing; `undefined` when the drawing has no such layer. */
+function layerDraft(element: BoardElement | undefined, part: string): CommentDraft | undefined {
+  const { elements } = seenBoard();
+  const measures = shownMeasures();
+  const box = element && elementBounds(element, measures);
+  const name = partLayer(part);
+  const found = name === null ? undefined : onlyLayer(element, name);
+  if (!element || !box || !found) return undefined;
+  const at = { x: box.x + box.w, y: box.y };
+  const encoded = encodeCommentAnchor({ kind: 'item', id: element.id, fx: 1, fy: 0 });
+  return {
+    anchor: encoded,
+    label: `${ANCHOR_KIND_LABELS[element.type]} · ${found.layer.name}`,
+    detail: describeAnchorForAgent(encoded, elements, measures, useCamera.getState().camera.zoom),
+    location: { x: Math.round(at.x), y: Math.round(at.y), ids: [element.id], part },
+    at,
+  };
+}
+
+/** The draft of a comment on a part: `picked` words of it, or (a table cell, a layer) all of it. */
 export function partDraft(id: string, part: string, picked: PickedWords | null): CommentDraft | undefined {
   const { elements } = seenBoard();
   const element = elementNow(id);
+  if (partLayer(part) !== null) return layerDraft(element, part);
   const words = maybeSession()?.words;
   const measures = shownMeasures();
   const box = element && elementBounds(element, measures);

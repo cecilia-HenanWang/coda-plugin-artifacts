@@ -21,13 +21,14 @@ import { currentMeasures, shownMeasures, useMeasures } from '../state/measures.t
 import { useSelection } from '../state/selection.ts';
 import { seenBoard, shownVersion, useShownBoard } from '../state/shown-board.ts';
 import { useComments } from './comments.ts';
+import { layerBounds, pickedLayerPart } from './layer-spot.ts';
 import { useProposals } from './proposal-panel.ts';
 import { typedPick } from './say-words.ts';
 
 /** Whether a panel's effect is drawn over the board (an old version is not one). */
 export const trying = (): boolean => !lookingBack() && useShownBoard.getState().board !== useBoard.getState().board;
 
-/** What is selected, shaped as a comment's `location`: elements, a table cell, or the words picked while typing. */
+/** What is selected, shaped as a comment's `location`: elements, a table cell, a drawing's layer, or the words picked while typing. */
 function selectedNow(): JsonRecord | null {
   if (lookingBack()) {
     const { picked } = useLookingBack.getState();
@@ -43,6 +44,8 @@ function selectedNow(): JsonRecord | null {
     if (part !== null && picked && words) return { ids: [editing.id], part, text: JSON.parse(words.anchor(picked.seen, picked)) as JsonRecord };
     return { ids: [editing.id], ...(editing.kind === 'cell' ? { part: part! } : {}) };
   }
+  const layer = pickedLayerPart();
+  if (layer) return { ids: [layer.id], part: layer.part };
   const here = ids.filter((id) => byId.has(id));
   return here.length > 0 ? { ids: here } : null;
 }
@@ -97,6 +100,14 @@ function onPage(box: Box | undefined): Box | null {
   return { x: left + at.x, y: top + at.y, w: box.w * camera.zoom, h: box.h * camera.zoom };
 }
 
+/** Where what the agent points at is drawn: a drawing's layer, else the element. */
+function spotBounds(spot: PointedSpot): Box | undefined {
+  const id = idOf(spot);
+  const part = spot.location['part'];
+  const layer = typeof part === 'string' && id !== undefined ? layerBounds(useBoard.getState().byId.get(id), part) : undefined;
+  return layer ?? boundsOf(id);
+}
+
 let pointed: Pointed | null = null;
 
 /** Escape with nothing left to step out of: puts away what the agent points at. */
@@ -117,10 +128,10 @@ export function startFocus(): () => void {
   const drawing = createPointed(focus, {
     frame: () => surface,
     layer: () => ({ near: layer, edge: layer }),
-    box: (spot) => onPage(boundsOf(idOf(spot))),
+    box: (spot) => onPage(spotBounds(spot)),
     typing: () => onPage(boundsOf(useSelection.getState().editing?.id)),
     go(spot) {
-      const box = boundsOf(idOf(spot));
+      const box = spotBounds(spot);
       if (box) glideToReveal(box);
     },
     hidden: () => !useBoard.getState().revealed || lookingBack() || trying(),

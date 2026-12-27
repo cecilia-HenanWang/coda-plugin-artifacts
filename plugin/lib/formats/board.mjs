@@ -5,7 +5,7 @@ import { adoptBoard, boardHeadTitle, boardText, parseBoardText } from '../board-
 import { changedPaths } from '../changed-paths.mjs';
 import { ARTIFACT_KIND, BOARD_KIND } from '../protocols.mjs';
 import { boardKit } from '../proposal/kits/board.mjs';
-import { ANCHOR_KIND_LABELS, ELEMENT_ID_PATTERN, FLUSH_STYLE, MAX_ANCHOR_ITEMS, MAX_BOARD_ELEMENTS, MAX_SYNC_RECORD_BYTES, encodeCommentAnchor, encodeItemsAnchor, followedStickers, isBoxElement, normalizeCommentLabelText, normalizeElement, partText, textParts, toStoredElement } from '../oa/board-core.mjs';
+import { ANCHOR_KIND_LABELS, ELEMENT_ID_PATTERN, FLUSH_STYLE, MAX_ANCHOR_ITEMS, MAX_BOARD_ELEMENTS, MAX_SYNC_RECORD_BYTES, encodeCommentAnchor, encodeItemsAnchor, followedStickers, isBoxElement, normalizeCommentLabelText, normalizeElement, partLayer, partText, textParts, toStoredElement, drawingLayerName, elementLayers, layerDrawn, layerPart } from '../oa/board-core.mjs';
 import { fits, saidBefore } from '../text/anchor.mjs';
 import { anchorIn, changeOf, drift } from '../text/drift.mjs';
 import { oneLine } from '../text.mjs';
@@ -127,8 +127,26 @@ function diffBoards(before, after) {
   return result;
 }
 
-/** 指着的那一处改之前、之后画出来的字；没有这一处了是 null。 */
-const wordsIn = ({ id, part }, { before, after }) => [before, after].map((data) => (data ? partText(normalizedElement(id, data), part) : null));
+/**
+ * 指着插图里的一层：`<元素编号>/layers/<层的编号>`，编号照原样写、照地址里的写法都认。不是这种写法回答 undefined；
+ * 没有这一层回答 missing；几层同一个编号、认不出是哪层的，按整张图。
+ */
+function layerSpot(asked, documents) {
+  const [, id, rest] = /^([^/]+)\/layers\/([^]+)$/.exec(asked) ?? [];
+  if (id === undefined) return undefined;
+  const data = ELEMENT_ID_PATTERN.test(id) ? documents.get(`${ELEMENTS}${id}`) : undefined;
+  const layers = (data && elementLayers(normalizedElement(id, data))?.layers) || [];
+  const name = layers.some((layer) => layer.id === rest) ? rest : partLayer(`layers/${rest}`);
+  const same = layers.filter((layer) => layer.id === name).length;
+  if (same === 0) return { missing: [asked] };
+  const spot = boardFormat.anchorFor([id], documents);
+  const part = same === 1 ? layerPart(name) : null;
+  return part === null ? spot : { ...spot, label: `${ANCHOR_KIND_LABELS.image} · ${drawingLayerName(name)}`, location: { ...spot.location, part } };
+}
+
+/** 指着的那一处改之前、之后画出来的字（插图里的一层：它自己的那段图）；没有这一处了是 null。 */
+const wordsIn = ({ id, part }, { before, after }) =>
+  [before, after].map((data) => (data ? (partLayer(part) === null ? partText : layerDrawn)(normalizedElement(id, data), part) : null));
 /** 锚跟着这一处的字走一步。删掉的行、元素又回来了（改之前没有）：原样还在原处的不动。 */
 const step = (anchor, old, now, by) => (old === null && fits(now, anchor) ? { anchor, touched: true } : drift(anchor, changeOf(old ?? '', now, by)));
 
@@ -318,8 +336,11 @@ export const boardFormat = Object.freeze({
    * 助手给一块面板、要在元素上新开批注时的锚点：{ anchor, label, location }；有不存在的元素回答 { missing: [编号] }。
    * 一个元素：图钉钉在它的右上角（箭头没有自己的位置，钉在中间）。几个元素：和人选中几样说一句是同一个形状（锚点串带全部编号，
    * location.picked），图钉在它们围成的区域上，删掉其中几个还锚着剩下的。location.ids 带上全部元素：锚点提示和知会里的描述读它。
+   * 只给一个、写成 `<元素>/layers/<层>` 的：指着图里的那一层（见 layerSpot）。
    */
   anchorFor(asked, documents) {
+    const layer = asked.length === 1 ? layerSpot(asked[0], documents) : undefined;
+    if (layer !== undefined) return layer;
     const missing = asked.filter((id) => !ELEMENT_ID_PATTERN.test(id) || !documents.has(`${ELEMENTS}${id}`));
     if (missing.length > 0) return { missing };
     const ids = [...new Set(asked)];

@@ -187,7 +187,7 @@ export function layersAt(drawing: LayeredDrawing, point: Point, slop: number): D
   return drawingLayerHits(shapes, x, y, reach).flatMap((hit) => drawing.shown.filter((layer) => layer.n === hit.n));
 }
 
-function topLayerAt(drawing: LayeredDrawing, point: Point, slop: number): DrawingLayer | undefined {
+export function topLayerAt(drawing: LayeredDrawing, point: Point, slop: number): DrawingLayer | undefined {
   const { element, shapes } = drawing;
   const [x, y] = drawingPointAt(element, shapes.size, point);
   const shownHits = drawingLayerHits(shapes, x, y, drawingSlop(element, shapes.size, slop)).filter((hit) => drawing.shown.some((layer) => layer.n === hit.n));
