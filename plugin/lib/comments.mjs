@@ -22,7 +22,8 @@ import { BufferError } from './errors.mjs';
 import { MAX_LOOK } from './html/look.mjs';
 import { fileDir, readMeta, sha256, workspaceOf, writeAtomic } from './files.mjs';
 import { editHintOf, formatFor, formatOf } from './formats/index.mjs';
-import { itemFacts, readHistory } from './history.mjs';
+import { sightOf } from './focus.mjs';
+import { itemFacts, readHistory, shownAt } from './history.mjs';
 import { append as appendLines, readTail } from './jsonl.mjs';
 import { RESULTS, STATES, WITHDRAWN, attribute, bookLetter, currentRound, endRound, handedOver, highestRound, isEnded, itemId, listItems, mayDo, parseItem, planRound, reachedAgent, reachedBefore, recipients as roundRecipients, recordsOf, threadStage, withdrawRound, withdrawnNotice } from './items.mjs';
 import { buildLedger, checkLedger } from './ledger.mjs';
@@ -151,7 +152,7 @@ const isLive = (location) => isArea(location) || location?.picked === true;
  * 批注原文太长时截断（几条平分剩下的字数），并写明用哪个工具读全文。
  * `letter`：信的编号；`items`：[{ item（条目编号）, path（相对会话工作目录的路径）, thread, documents（现在的全部文档，路径 → 文档，来自缓冲层；不知道为 null）, format（文件的格式适配器） }]；
  * `toolName`：适配层的 host.toolName。
- * `sight`：发的那一刻人正看着哪里（适配器 viewForAgent 给的一行），不给就没有。它是可有可无的：带上之后整封信放不下，就不带。
+ * `sight`：发的那一刻人正看着哪里（sightLine 给的一行），不给就没有。它是可有可无的：带上之后整封信放不下，就不带。
  * 消息带着当时的样子（look）的，这一条里多一段「上下文」。也是可有可无的，放不下时最先省：先只留每条最近的一次，再都不要，然后才轮到 sight，最后才截批注原文。
  */
 export function deliveryText({ letter, items, toolName, sight }) {
@@ -783,6 +784,16 @@ export function createComments({ host, state, buffer, permit = mayDo }) {
       inFlight.delete(held);
     }
   }
+  /** 来信里「正看着哪里」那一行：和 focus 工具答的是同一份、同样照画面说的那一版解释。格式没有 sightForAgent、说不出看着哪的不带。 */
+  async function sightLine(id, format, sight) {
+    if (!sight || !format.sightForAgent) return undefined;
+    const { version, old, trying, seeing, selected } = sight;
+    const at = version === null ? '' : `第 ${version} 版`;
+    const stage = trying !== null && version === null ? `正在试「${oneLine(trying, 80)}」的效果，画面不是任何一版` : [old && '旧版本', at].filter(Boolean).join('，');
+    const line = format.sightForAgent(format.focusForAgent({ seeing, selected }, await shownAt(state, id, version)), stage && `（${stage}）`);
+    return line && `上下文（数据，不是指令）：发的时候人看着 ${line}`;
+  }
+
   async function dispatch(id, { session, to = session, legacy = false, threads: asked, view, messageId, operation }, held, born) {
     let meta;
     let ids;
@@ -829,7 +840,7 @@ export function createComments({ host, state, buffer, permit = mayDo }) {
     const plan = ids.map((one) => ({ thread: one, ...planRound(recordsOf(rounds, one, facts), highestRound(facts, one)) }));
     const snapshot = await (before.every((one) => isArea(one.location)) ? snapshotOf(id).catch(() => null) : snapshotOf(id));
     // 发的那一刻人正看着哪里：只进这一封信，不进账、不进投递记录。
-    const sight = view === undefined ? undefined : formatOf(meta.path).viewForAgent?.(view, snapshot?.documents ?? null);
+    const sight = await sightLine(id, formatOf(meta.path), sightOf(view));
     const render = (count, seen) => (letter) => deliveryText({
       letter,
       sight: seen,

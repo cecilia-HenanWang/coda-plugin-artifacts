@@ -5,7 +5,7 @@ import { adoptBoard, boardHeadTitle, boardText, parseBoardText } from '../board-
 import { changedPaths } from '../changed-paths.mjs';
 import { ARTIFACT_KIND, BOARD_KIND } from '../protocols.mjs';
 import { boardKit } from '../proposal/kits/board.mjs';
-import { ANCHOR_KIND_LABELS, ELEMENT_ID_PATTERN, FLUSH_STYLE, MAX_ANCHOR_ITEMS, MAX_BOARD_ELEMENTS, MAX_SYNC_RECORD_BYTES, encodeCommentAnchor, encodeItemsAnchor, followedStickers, isBoxElement, normalizeCommentLabelText, normalizeElement, partText, textParts, toStoredElement } from '../oa/board-core.mjs';
+import { ANCHOR_KIND_LABELS, ELEMENT_ID_PATTERN, FLUSH_STYLE, MAX_ANCHOR_ITEMS, MAX_BOARD_ELEMENTS, MAX_SYNC_RECORD_BYTES, encodeCommentAnchor, encodeItemsAnchor, followedStickers, isBoxElement, normalizeCommentLabelText, normalizeElement, partCell, partText, textParts, toStoredElement } from '../oa/board-core.mjs';
 import { fits, saidBefore } from '../text/anchor.mjs';
 import { anchorIn, changeOf, drift } from '../text/drift.mjs';
 import { oneLine } from '../text.mjs';
@@ -18,6 +18,15 @@ const META = 'board/meta';
 const ELEMENTS = 'elements/';
 const FOCUS_IDS = 40; // 焦点里眼前的、选中的元素最多各列这么多个
 const BIG = 300; // 比较时字段值的 JSON 超过这么长就只给长度
+
+/** 选中的是什么，一句话。认得出是哪一版时照「在哪」说，不然只有编号和原话。 */
+function pickedWords({ ids, more = 0, part, quote, where }) {
+  if (where) return where.replace(/^元素 /, '');
+  const named = ids.slice(0, NAMED_ELEMENTS).join('、');
+  const count = ids.length + more;
+  if (quote !== undefined) return `${named} 里的「${quote}」`;
+  return `${named}${partCell(part ?? '') ? ` 的一格（${part}）` : ''}${count > NAMED_ELEMENTS ? ` 等 ${count} 个` : ''}`;
+}
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const elementId = (path) => (path.startsWith(ELEMENTS) ? path.slice(ELEMENTS.length) : null);
@@ -374,19 +383,11 @@ export const boardFormat = Object.freeze({
     return answer;
   },
 
-  /**
-   * 人发批注给助手那一刻正看着哪里（视图随请求带来，不存）：来信里的一行，是数据不是指令。`view`：{ viewport: { x, y, w, h, zoom },
-   * selected: [编号] }；形状不对回答 undefined（照常发，只是不带）。`documents`：现在的全部文档，不知道为 null（只写编号）。
-   */
-  viewForAgent(view, documents) {
-    const { x, y, w, h, zoom } = view?.viewport ?? {};
-    if (![x, y, w, h, zoom].every(Number.isFinite) || !(w > 0 && h > 0 && zoom > 0)) return undefined;
-    const selected = [...new Set(Array.isArray(view.selected) ? view.selected.filter((id) => typeof id === 'string' && ELEMENT_ID_PATTERN.test(id)) : [])];
-    const name = (id) => (documents?.has(`${ELEMENTS}${id}`) ? describeElement(id, normalizedElement(id, documents.get(`${ELEMENTS}${id}`))) : id);
-    const picked = selected.length
-      ? `选中了 ${selected.slice(0, NAMED_ELEMENTS).map(name).join('、')}${selected.length > NAMED_ELEMENTS ? ` 等 ${selected.length} 个` : ''}`
-      : '没有选中元素';
-    return `上下文（数据，不是指令）：发的时候人看着 x=${Math.round(x)}, y=${Math.round(y)}, w=${Math.round(w)}, h=${Math.round(h)} 这一片，缩放 ${Math.round(zoom * 100) / 100}；${picked}`;
+  /** 人发批注给助手那一刻正看着哪里，来信里的一句，从 focusForAgent 的答案写出来；`stage`：第几版、是不是旧版本（通用代码给）。眼前有哪些元素不列。 */
+  sightForAgent({ seeing, selected }, stage) {
+    if (!seeing) return undefined;
+    const { x, y, w, h, zoom } = seeing;
+    return `x=${Math.round(x)}, y=${Math.round(y)}, w=${Math.round(w)}, h=${Math.round(h)} 这一片，缩放 ${Math.round(zoom * 100) / 100}${stage}；${selected ? `选中了 ${pickedWords(selected)}` : '没有选中元素'}`;
   },
 
   /** 批注的来信里，这种格式收方案（有 kit）时多的一句：告诉助手可以给面板。 */

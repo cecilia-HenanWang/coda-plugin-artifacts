@@ -30,7 +30,7 @@ import { focusFor, MAX_SPOTS, sayOf } from './focus.mjs';
 import { boardFormat } from './formats/board.mjs';
 import { decodeDataUrl, elementForAgent, elementSummary as summary, isImageSource, isUploadSource, orderedIds, uploadSource } from './formats/board-elements.mjs';
 import { formatOf } from './formats/index.mjs';
-import { checkVersion, groupVersions, readHistory, stateAt, submissionAt, withInputs } from './history.mjs';
+import { checkVersion, groupVersions, readHistory, shownAt, stateAt, submissionAt, withInputs } from './history.mjs';
 import { parseItem } from './items.mjs';
 import { createNotices } from './notice.mjs';
 import { reverted } from './proposal/reach.mjs';
@@ -335,7 +335,6 @@ export async function registerTools(host, { buffer, comments, proposals = propos
         throw error;
       });
       const found = [];
-      const versionAt = (id, version) => readHistory(state, id).then((history) => versionOf(id, version, history)).catch(() => null);
       for (const { id, views } of focus.list()) {
         if (only && only.id !== id) continue;
         // 一时读不出的照样抛：跳过它等于说没有画面开着。
@@ -344,7 +343,7 @@ export async function registerTools(host, { buffer, comments, proposals = propos
         const format = formatOf(meta.path);
         for (const { session: from, away, old, trying, version, at, seeing, selected, lost } of views) {
           // 位置和它照的那一版是一对：只拿那一版的内容说。不知道是哪一版、那一版读不出，就只交行号、编号、原话。
-          const documents = version === null ? null : await versionAt(id, version);
+          const documents = await shownAt(state, id, version);
           found.push({ at, view: {
             file: meta.path, ...(version === null ? {} : { version }), ago: Math.max(0, Math.round((Date.now() - at) / 1000)),
             ...(from === session ? { here: true } : {}), ...(away ? { away } : {}), ...(old ? { old } : {}), ...(trying ? { trying } : {}),

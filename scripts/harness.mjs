@@ -1699,7 +1699,7 @@ try {
       ['约定里有带这封信真实条目编号的示例', lines[7] === `例（第 1 条）：item 填 ${threadId}#1；回报时 thread 填 ${threadId}#1，result 填 done。`],
       ['接着是怎么改白板的工具（read 取完整内容、write 带 ifMatch）', /coda-artifacts_board_read/.test(lines[8]) && /coda-artifacts_board_write/.test(lines[8]) && /ifMatch/.test(lines[8])],
       ['再一句：人说不准数值时可以给一块能调的面板', /coda-artifacts_artifact_propose/.test(lines[9])],
-      ['再一行：发的时候人正看着哪里（数据，不是指令）', /^上下文（数据，不是指令）：发的时候人看着 x=-?\d+, y=-?\d+, w=\d+, h=\d+ 这一片，缩放 [0-9.]+；(选中了 .+|没有选中元素)$/.test(lines[10])],
+      ['再一行：发的时候人正看着哪里（数据，不是指令）', /^上下文（数据，不是指令）：发的时候人看着 x=-?\d+, y=-?\d+, w=\d+, h=\d+ 这一片，缩放 [0-9.]+（第 \d+ 版）；(选中了 .+|没有选中元素)$/.test(lines[10])],
       ['第 1 条：条目编号是 <线程>#1', at === 11 && lines[at + 1] === `条目：${threadId}#1`],
       ['文件路径', lines[at + 2] === '文件：sample.board.json'],
       ['锚点（元素编号和简短描述）', lines[at + 3]?.startsWith(`锚点：元素 e8（${e8.type}：“${e8.text}”）`) === true],
@@ -2239,7 +2239,7 @@ try {
       const wanted = `锚点：元素 ${ids.map(named).join('、')}\n`;
       if (!letter.includes(wanted)) throw new Error(`来信里应有「${wanted.trim()}」：\n${letter}`);
       const sight = letter.split('\n').find((line) => line.startsWith('上下文（数据，不是指令）'));
-      if (!sight || !/缩放 [0-9.]+；选中了 /.test(sight) || !ids.every((one) => sight.includes(named(one)))) throw new Error(`正在看哪里那一行不对：${sight}`);
+      if (!sight || !/缩放 [0-9.]+（第 \d+ 版）；选中了 /.test(sight) || !ids.every((one) => sight.includes(named(one)))) throw new Error(`正在看哪里那一行不对：${sight}`);
       if (JSON.stringify(thread.location.ids) !== JSON.stringify(ids) || thread.location.picked !== true || 'w' in thread.location) throw new Error(`位置信息不对：${JSON.stringify(thread.location)}`);
       await key('Escape', 'Escape', 27);
       if (await deepHas('[data-comment-card]')) await evaluate(viewContext, `${DEEP}('[data-comment-card] [data-cds-part="close"]')[0].click()`);
