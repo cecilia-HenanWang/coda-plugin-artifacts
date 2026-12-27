@@ -1499,3 +1499,12 @@ JSON 文件（`package.json`）没法写注释，改动只记在这里。
 | `editor-kit/src/frame/talk.ts` | 口子上多一种 `kept`，两头各一句。 |
 | `editor-kit/src/frame/run.ts` | `giftFor` 收 `kept`、`room`；`FrameEvents.kept`、`FrameRun.tellKept`。 |
 | `editor-kit/src/chrome/{index,mount,styles}.ts` | 名字那一层多一行「清掉网页记住的东西」，宿主给了 `FileFacts.kept` 才有。 |
+
+## 2026-12-27：网页自己存的，不再送回给它自己
+
+路径相对 `packages/`。
+
+| 文件 | 改动 |
+| --- | --- |
+| `editor-kit/src/frame/run.ts` | 网页存 `boardEmbed` 时先记下它手里是什么，再交出去，没收下才还原：以前交的当口各处对一遍，会把它刚存的又经 `onLoad` 送回给它。 |
+| `editor-kit/src/frame/boot.ts` | 别处删光了也一项项发 `storage`，不合成一句 `key: null`；对面已经收到的那几项不再记着。 |

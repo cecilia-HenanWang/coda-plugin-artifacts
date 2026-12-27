@@ -680,7 +680,11 @@ function runFrame(frame, { n, on, state = () => void 0, keyboard: keys, hand = (
       else waiting = setTimeout(up, SPEAK_MS);
       return;
     }
-    if (isSaveMessage(event.data) && state()?.save(event.data.state)) given = event.data.state;
+    const kept = isSaveMessage(event.data) ? state() : void 0;
+    if (!kept) return;
+    const was = given;
+    given = event.data.state;
+    if (!kept.save(event.data.state)) given = was;
   };
   const onLoad = () => {
     loads += 1;

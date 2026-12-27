@@ -4915,10 +4915,9 @@ var room=given.room>0?given.room:0,dirty=new Map(),since=new Map(),count=0,over=
 for(var i=0;i<given.kept.length;i++){var one=given.kept[i];if(isList(one)&&typeof one[0]==='string'&&typeof one[1]==='string')fill(own,one[0],one[1]);}
 own.note=function(names){for(var i=0;i<names.length;i++){dirty.set(names[i],true);since.set(names[i],count+1);}if(waiting)return;var rest=100-(now()-spoke);if(rest<=0)return drain();waiting=true;later(function(){waiting=false;drain();},rest);};
 drain=function(){if(!dirty.size)return;spoke=now();if(own.size>room){if(!over){over=true;tell({kind:'kept',n:++count,over:true});}return;}over=false;var set=[],drop=[];dirty.forEach(function(_,name){since.set(name,count+1);if(own.map.has(name))set[set.length]=[name,own.map.get(name)];else drop[drop.length]=name;});dirty.clear();tell({kind:'kept',n:++count,set:set,drop:drop});};
-absorb=function(said,seen){if(!said||!isList(said.set)||!isList(said.drop))return;var done=[],i,name,was;function mine(name){return dirty.has(name)||since.get(name)>seen;}
+absorb=function(said,seen){if(!said||!isList(said.set)||!isList(said.drop))return;since.forEach(function(n,name){if(n<=seen)since.delete(name);});var done=[],i,name,was;function mine(name){return dirty.has(name)||since.get(name)>seen;}
 for(i=0;i<said.drop.length;i++){name=said.drop[i];if(mine(name)||!own.map.has(name))continue;done[done.length]=[name,own.map.get(name),null];take(own,name);}
 for(i=0;i<said.set.length;i++){name=said.set[i][0];was=own.map.has(name)?own.map.get(name):null;if(mine(name)||was===said.set[i][1])continue;done[done.length]=[name,was,said.set[i][1]];fill(own,name,said.set[i][1]);}
-if(!own.map.size&&done.length>1)done=[[null,null,null]];
 for(i=0;Told&&i<done.length;i++){var event=new Told('storage',{key:done[i][0],oldValue:done[i][1],newValue:done[i][2],url:location.href});Object.defineProperty(event,'storageArea',{value:box});apply(fire,window,[event]);}};
 }
 })();`;
