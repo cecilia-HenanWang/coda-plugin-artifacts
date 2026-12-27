@@ -81,6 +81,7 @@ const ARROW_HEADS_BY_MODE = {
   none: ["none", "none"]
 };
 const LINK_KINDS = ["whiteboard", "design", "design-system", "slides", "doc", "dashboard", "motion", "web"];
+const DRAWING_STYLES = ["watercolor", "comic", "draft", "paper", "blueprint", "marker", "plain"];
 const DRAWING_STYLE_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
 const LINK_CARD_SIZE = { w: 320, h: 56 };
 const ROTATABLE_ELEMENT_TYPES = ["note", "text", "shape", "image", "stroke", "sticker", "link"];
@@ -5101,11 +5102,146 @@ function cellName(table, row, column) {
   const short = (name) => name.length > 16 ? `${[...name].slice(0, 15).join("")}…` : name;
   return `${rowName ? short(rowName) : `第 ${rows.indexOf(row) + 1} 行`} · ${columnName ? short(columnName) : `第 ${columns.indexOf(column) + 1} 列`}`;
 }
+const MAX_DRAWING_LAYERS = 24;
+const MAX_DRAWING_LAYER_NAME_CHARS = 40;
+const DRAWING_LAYER_CACHE_MAX_CHARS = 4194304;
+function drawingLayerName(id) {
+  return sanitizeShortLabel(id.replace(/[-_]/g, " "), MAX_DRAWING_LAYER_NAME_CHARS);
+}
+const NAME = /[A-Za-z_:][\w:.-]*/y;
+const ATTRIBUTE = /[ \t\r\n]+([A-Za-z_:][\w:.-]*)[ \t\r\n]*=[ \t\r\n]*("[^"<]*"|'[^'<]*')/y;
+const TAG_END = /[ \t\r\n]*(\/?)>/y;
+const CLOSING_TAG = /<\/([A-Za-z_:][\w:.-]*)[ \t\r\n]*>/y;
+const PASSED_OVER = [
+  ["<!--", "-->"],
+  ["<![CDATA[", "]]>"]
+];
+function passOver(svg, start) {
+  for (const [opener, closer] of PASSED_OVER) {
+    if (!svg.startsWith(opener, start)) continue;
+    const close = svg.indexOf(closer, start + opener.length);
+    return close < 0 ? -1 : close + closer.length;
+  }
+  return void 0;
+}
+function walkTags(svg, onTag, onEnd = () => {
+}) {
+  const open = [];
+  let at = 0;
+  const read = (pattern) => {
+    pattern.lastIndex = at;
+    const match = pattern.exec(svg);
+    if (match !== null) at = pattern.lastIndex;
+    return match;
+  };
+  while (at < svg.length) {
+    const start = svg.indexOf("<", at);
+    if (start < 0 || open.length === 0 && start !== at) return false;
+    at = start;
+    const skipped = passOver(svg, start);
+    if (skipped !== void 0) {
+      if (skipped < 0 || open.length === 0) return false;
+      at = skipped;
+      continue;
+    }
+    if (svg.startsWith("</", start)) {
+      const closing = read(CLOSING_TAG)?.[1];
+      if (closing === void 0 || closing !== open.pop()) return false;
+      onEnd(open.length, at);
+      if (open.length > 0) continue;
+      return closing === "svg" && at === svg.length;
+    }
+    at = start + 1;
+    const name = read(NAME)?.[0];
+    if (name === void 0) return false;
+    const attributes = [];
+    for (; ; ) {
+      const before = at;
+      const match = read(ATTRIBUTE);
+      if (match === null) break;
+      const [, attribute = "", quoted = ""] = match;
+      if (attributes.some((other) => other.name === attribute)) return false;
+      attributes.push({ name: attribute, at: before, from: at - quoted.length + 1, to: at - 1 });
+    }
+    const slash = read(TAG_END)?.[1];
+    if (slash === void 0 || slash === "/" && open.length === 0) return false;
+    onTag({ name, from: start, open: at, depth: open.length, empty: slash === "/", attributes });
+    if (slash === "") open.push(name);
+  }
+  return false;
+}
+function topParts(svg) {
+  const parts = [];
+  const read = walkTags(
+    svg,
+    (tag) => {
+      if (tag.depth !== 1) return;
+      const id = tag.attributes.find((attribute) => attribute.name === "id");
+      parts.push({ ...tag, to: tag.open, ...id !== void 0 ? { id: svg.slice(id.from, id.to).replace(/\r\n|[\t\r\n]/g, " ") } : {} });
+    },
+    (depth, at) => {
+      const last = parts.at(-1);
+      if (depth === 1 && last !== void 0) last.to = at;
+    }
+  );
+  const entity = (part) => part.attributes.some((attribute) => (attribute.name === "id" || attribute.name === "transform") && svg.slice(attribute.from, attribute.to).includes("&"));
+  return read && !parts.some(entity) ? parts : void 0;
+}
+const HIDDEN_OPACITY = /^[ \t\r\n\f]*[+-]?(?:0+(?:\.0+)?|\.0+)(?:e[+-]?\d+)?%?[ \t\r\n\f]*$/i;
+function readDrawingLayers(svg) {
+  const layers = [];
+  for (const part of topParts(svg) ?? []) {
+    const name = part.name === "g" && part.id !== void 0 ? drawingLayerName(part.id) : "";
+    if (name === "" || part.id === void 0) continue;
+    const hidden = part.attributes.some((attribute) => attribute.name === "opacity" && HIDDEN_OPACITY.test(svg.slice(attribute.from, attribute.to)));
+    layers.push(Object.freeze({ n: layers.length, id: part.id, name, from: part.from, open: part.open, to: part.to, hidden }));
+  }
+  return layers.length === 0 || layers.length > MAX_DRAWING_LAYERS ? void 0 : Object.freeze(layers);
+}
+const layerCache = /* @__PURE__ */ new Map();
+let layerCacheChars = 0;
+function drawingLayersOf(svg) {
+  if (layerCache.has(svg)) return layerCache.get(svg);
+  if ((layerCacheChars += svg.length) > DRAWING_LAYER_CACHE_MAX_CHARS) {
+    layerCache.clear();
+    layerCacheChars = svg.length;
+  }
+  const layers = readDrawingLayers(svg);
+  layerCache.set(svg, layers);
+  return layers;
+}
+const PREFIX = "layers/";
+const MAX_LAYER_PART_CHARS = 400;
+function layerPart(id) {
+  const part = PREFIX + id.replace(/%/g, "%25").replace(/\//g, "%2F").replace(/ /g, "%20");
+  return part.length > MAX_LAYER_PART_CHARS ? null : part;
+}
+function partLayer(part) {
+  if (!part.startsWith(PREFIX) || part.length === PREFIX.length) return null;
+  return part.slice(PREFIX.length).replace(/%20/g, " ").replace(/%2F/g, "/").replace(/%25/g, "%");
+}
+function elementLayers(element) {
+  if (element?.type !== "image") return void 0;
+  const svg = decodeSvgDataUrl(element.src, true);
+  const layers = svg === void 0 ? void 0 : drawingLayersOf(svg);
+  return svg === void 0 || layers === void 0 ? void 0 : { svg, layers };
+}
+function onlyLayer(element, id) {
+  const drawing = elementLayers(element);
+  const same = drawing?.layers.filter((layer) => layer.id === id);
+  return drawing && same?.length === 1 ? { svg: drawing.svg, layer: same[0] } : void 0;
+}
+function layerDrawn(element, part) {
+  const id = partLayer(part);
+  const found = id === null ? void 0 : onlyLayer(element, id);
+  return found ? found.svg.slice(found.layer.from, found.layer.to) : null;
+}
 export {
   ANCHOR_KIND_LABELS,
   BOARD_FILE_FORMAT,
   BOARD_FILE_VERSION,
   BOARD_META_PATH,
+  DRAWING_STYLES,
   ELEMENT_ID_PATTERN,
   ELEMENT_TYPES,
   FLUSH_STYLE,
@@ -5120,18 +5256,24 @@ export {
   commentAnchorMembers,
   composeBoard,
   decomposeBoard,
+  drawingLayerName,
+  elementLayers,
   encodeCommentAnchor,
   encodeItemsAnchor,
   followedStickers,
   isBoxElement,
+  layerDrawn,
+  layerPart,
   normalizeCommentLabelText,
   normalizeElement,
   normalizeImageSource,
+  onlyLayer,
   orderElementsForReading,
   pageKey,
   parseBoardContent,
   parseBoardFile,
   partCell,
+  partLayer,
   partText,
   textParts,
   toStoredElement,

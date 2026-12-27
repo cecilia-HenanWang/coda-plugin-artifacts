@@ -8,6 +8,33 @@
 - 原有的版权声明、`LICENSE`、`NOTICE` 不动。构建产物（`plugin/view/editor/`、`plugin/view/editor-markdown/`、`plugin/view/editor-html/`、`plugin/view/editor-tune/`、`plugin/lib/oa/`）带上 `LICENSE`、`NOTICE`；本清单整个插件只带一份，在 `plugin/lib/oa/`。编辑器产物的每个 .js、.css 开头另有一段 `/*!` 许可证注释。
 - 核对哪些文件改过：`git diff --stat 5f66412 -- vendor/open-artifacts/packages`（5f66412 是开始直接修改前的最后一个提交，那时 `packages/` 与上游逐字节一致）。
 
+## 2026-12-27：批注、指向能说到插图里的一层
+
+点进一层以后那一条上的「说一句」、⌘K 和助手指向，落在那一层上：`location` 是 `{ ids: [<元素>], part: "layers/<层的编号>" }`。层按编号认，只认唯一的那一个；没了说找不到了，不挂到隔壁那层。
+
+路径相对 `packages/`。
+
+| 文件 | 改动 |
+| --- | --- |
+| `whiteboard-core/src/drawn-svg/layer-part.ts` | 新增：层的地址写法，和照地址找那一层。模块和编辑器用同一份。 |
+| `whiteboard-editor/src/collab/layer-spot.ts` | 新增：现在点着哪一层、那一层画在哪、挪标记落在哪一层。 |
+| `whiteboard-editor/src/collab/{focus,say,say-words,said,row-spots,comments}.ts`、`CommentPins.tsx`、`chrome/act.ts` | 认 `layers/…`：焦点报这一层；说一句、标记、紫圈落在它现在画出来的地方；卡片上写「找不到了」「在藏着的那一层上」。说着一层的标记挪到同一张图上，改说落点那一层。 |
+| `whiteboard-editor/src/services/drawing-layers.ts` | `topLayerAt` 给外面用。 |
+
+## 2026-12-27：插图换画风
+
+选中一张插图，多一颗「画风」：点开七张当场画的小图，点了就换，撤销一步退回。只有改画认得的插图出这一颗。换回「原样」以后图里的层照样点得到。
+
+路径相对 `packages/`。
+
+| 文件 | 改动 |
+| --- | --- |
+| `whiteboard-editor/src/chrome/looks.tsx` | 新增：七张小图那一层。 |
+| `whiteboard-editor/src/chrome/{facts,selection,read,draws,icons}.ts(x)`、`tools.css` | 选中条多一颗「画风」。 |
+| `whiteboard-editor/src/export/drawn-svg.ts` | 加 `restylable`：这样东西换不换得动。 |
+| `whiteboard-editor/src/services/drawing-layers.ts`、`lib/layer-picking.ts` | `原样` 的插图也点得进层；删掉只为排除它的 `isLayeredStyle`。原来双击这种带名字分组的图进裁剪，现在进层（裁剪在条上）。 |
+| `editor-kit/src/chrome/{index,mount,place}.ts` | 开层按钮可带 `away`：那一层往离开选中那样东西的一边开。没带的摆法不变。 |
+
 ## 2026-12-27：参数页先收起来
 
 路径相对 `packages/`。
