@@ -22,13 +22,13 @@
 //   再核对 current、依据、ifMatch；文件读不了就以对应的问题码失败，什么也不写。
 // - 依据和操作编号（docs/runtime.md 第 3、5 节）：带 operation 的批先按版本记录认是不是受理过（认得就回答原来的结果，不再执行）；
 //   带 check 的批在同一个任务里、核对磁盘之后调它（判断在 runtime.mjs）。版本号和内存里的文档在同一步里前进。
-import { statSync, watch } from 'node:fs';
+import { realpathSync, statSync, watch } from 'node:fs';
 import { open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { BufferError, reusedOperation } from './errors.mjs';
-import { confine, fileDir, isTempOf, locateFile, nameOf, readMeta, registerFile, registeredFile, sha256, tempPathOf, writeMeta } from './files.mjs';
+import { confine, fileDir, inside, isTempOf, locateFile, nameOf, readMeta, registerFile, registeredFile, sha256, tempPathOf, writeMeta } from './files.mjs';
 import { formatOf } from './formats/index.mjs';
 import { append as appendLines } from './jsonl.mjs';
 import { mergePatch } from './merge-patch.mjs';
@@ -640,7 +640,8 @@ export function createBuffer({ host, state, writeDelayMs = 300, idleMs = 10 * 60
       let ino;
       try {
         const stats = statSync(this.absolute, { bigint: true });
-        if (!stats.isFile()) return;
+        // 和 confine 同一条线：被换成指到登记的那个目录外面的链接的，不去盯外面那个。
+        if (!stats.isFile() || !inside(this.meta.checkout, realpathSync(this.absolute))) return;
         ino = stats.ino;
         watcher = watch(this.absolute, () => {
           if (this.fileWatcher === watcher) this.rearmIfReplaced();

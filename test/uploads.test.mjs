@@ -1,7 +1,9 @@
 // 一个会话能打开的是几个根：工作目录，和宿主给的上传目录（docs/module-api.md 第 1 节）。
 // 这是权限边界：每次请求现问宿主，解开链接以后再判；两个根里同名的文件各是各的；对外叫的名字原样喂回去还是那一份。
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { copyFile, mkdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { boardsHandler } from '../plugin/lib/boards.mjs';
@@ -279,6 +281,28 @@ test('打开以后文件本身换成指到外面的链接：读写照旧拒绝�
   await assert.rejects(again.write(id, [{ op: 'update', path: 'text/body', patch: { text: '改\n' } }], { actor: 'person', session: 's1' }), { code: 'outside_workspace' });
   await assert.rejects(again.open({ session: 's1', path: file }), { code: 'outside_workspace' });
   assert.equal(await readFile(outside, 'utf8'), '# 外面\n');
+});
+
+test('还在内存里时文件换成指到外面的链接：不往外面写，也不去盯外面那个', async (t) => {
+  const w = await world(t);
+  const file = await put(join(w.up, 'note.md'), NOTE);
+  const { id } = (await w.view.open(file)).body;
+  const outside = await put(join(w.base, 'outside', 'note.md'), '# 外面\n');
+  const watched = t.mock.method(fs, 'watch');
+  syncBuiltinESMExports();
+  t.after(() => {
+    watched.mock.restore();
+    syncBuiltinESMExports();
+  });
+  await rm(file);
+  await symlink(outside, file);
+  await w.buffer.snapshot(id, { checkDisk: true });
+  await w.buffer.write(id, [{ op: 'update', path: 'text/body', patch: { text: '改\n' } }], { actor: 'person', session: 's1' });
+  await w.buffer.flush(id);
+  assert.equal((await w.buffer.snapshot(id, { checkDisk: true })).problem.code, 'outside_workspace');
+  assert.equal(await readFile(outside, 'utf8'), '# 外面\n');
+  assert.deepEqual(watched.mock.calls.map((call) => call.arguments[0]).filter((path) => path === file || path === outside), []);
+  w.buffer.close().catch(() => {}); // 改动写不回去，关闭以失败结束
 });
 
 test('指给人看：上传目录里的只亮本会话开着的画面，别的会话的不亮、不报', async (t) => {
