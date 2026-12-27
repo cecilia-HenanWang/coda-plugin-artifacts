@@ -22,7 +22,7 @@ const STUBS = {
   [`${EDITOR}services/shell`]: 'export const setShellReport = () => {}, onShellCommand = () => () => {}, useShellDraws = { getState: () => ({ framed: false }) };',
   [`${EDITOR}services/commands`]: 'export const installUndoHandler = (keys) => ((globalThis.__adoptPage.keys = keys), () => {}), undo = () => {}, redo = undo;',
   [`${EDITOR}services/agent`]: 'export const askedRecently = () => false, useAgent = { getState: () => ({ busy: false }), subscribe: () => () => {} };',
-  [`${EDITOR}services/drawing-layers`]: 'export const setLayerHistory = () => {};',
+  [`${EDITOR}services/drawing-layers`]: 'export const setLayerHistory = () => {}; export const layeredDrawing = () => undefined, pickedDrawingLayer = layeredDrawing, topLayerAt = layeredDrawing;',
   [`${EDITOR}services/table-edits`]: 'export const setTableEditor = () => {}, flushTableCell = () => {};',
   [`${EDITOR}services/host-sync`]: 'export const reportHostSync = () => {};',
   [`${EDITOR}services/storage-scope`]: 'export const boardScope = () => String(Math.random());',

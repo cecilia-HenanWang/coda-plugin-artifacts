@@ -100,6 +100,7 @@ export const htmlFormat = Object.freeze({
   proposalHint: (toolName) => `人说不准要改成什么样、想自己挑时，可以用 ${toolName(ARTIFACT_KIND, 'propose')} 给一块能调的面板：at 填要改处的一小段原文（恰好出现一次），compute 里用 kit 改样式（写法见技能 html 的 references/tweak-panel.md）。`,
   splitText: true,
   folds: heavy,
+  keeps: true,
   versionForAgent(documents, how) {
     const text = body(documents);
     if (!how.full || text === null) return plain.versionForAgent(documents, how);

@@ -1,11 +1,12 @@
 // propose 的另一种给法：交工作目录里试过的那份文件（试跑脚本的 方案.json 和 --compute 函数.js）。
 import assert from 'node:assert/strict';
 import { mkdtempSync, realpathSync } from 'node:fs';
-import { mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { fileIdOf } from '../plugin/lib/files.mjs';
 import { LIMITS } from '../plugin/lib/proposal/schema.mjs';
 import { baselineEnv, failure } from './support/baseline.mjs';
 import { FILE } from './support/env.mjs';
@@ -173,4 +174,43 @@ test('两种给法只能选一种，也不能都不给', async (t) => {
   await env.refused({ title: '松紧', controls, computeFile: 'compute.js' }, 'invalid', /computeFile.*proposalFile/);
   await env.refused({ proposalFile: 'plan.json', computeFile: 'compute.js' }, 'invalid', /已经有 compute/);
   await env.untouched();
+});
+
+test('会话的工作目录中途换了：方案照要改的那个文件所在的目录读，换到别处的报 outside_workspace，两边都不留东西', async (t) => {
+  const env = await setup(t);
+  const other = realpathSync(mkdtempSync(join(tmpdir(), 'ca-other-')));
+  t.after(() => rm(other, { recursive: true, force: true }));
+  await env.put('plan.json', { title: '松紧', controls, compute });
+  await writeFile(join(other, 'plan.json'), JSON.stringify({ title: '另一个目录的', controls, compute }));
+  await cp(join(env.workspace, FILE), join(other, FILE));
+  const { host } = env.mock;
+  const asked = host.workspace;
+  const before = await readdir(join(env.state, 'files'));
+  for (const stays of [1, 2]) { // 头几次答原来的目录，之后换到另一个
+    let times = 0;
+    host.workspace = async (session) => ((times += 1) > stays ? { ...await asked(session), path: other } : asked(session));
+    const error = await failure(() => env.propose({ proposalFile: 'plan.json' }));
+    host.workspace = asked;
+    if (times > stays) assert.equal(error?.code, 'outside_workspace', `第 ${stays + 1} 次起换了：${error?.message}`);
+  }
+  assert.deepEqual(await readdir(join(env.state, 'files')), before);
+  assert.ok((await env.stored()).every(({ title }) => title === '松紧'));
+});
+
+test('中途换到上一层目录：绝对路径还在里面，照样报 outside_workspace，也不在那边登记、载入', async (t) => {
+  const env = await setup(t);
+  await env.put('plan.json', { title: '松紧', controls, compute });
+  const real = realpathSync(env.workspace);
+  const { host } = env.mock;
+  const asked = host.workspace;
+  const files = () => readdir(join(env.state, 'files'));
+  const before = await files();
+  let times = 0;
+  host.workspace = async (session) => ((times += 1) > 1 ? { ...await asked(session), path: dirname(real) } : asked(session));
+  const error = await failure(() => env.propose({ proposalFile: 'plan.json' }));
+  host.workspace = asked;
+  assert.equal(error?.code, 'outside_workspace', error?.message);
+  await env.untouched();
+  assert.deepEqual(await files(), before);
+  assert.ok(!before.includes(fileIdOf(dirname(real), join(basename(real), FILE))));
 });

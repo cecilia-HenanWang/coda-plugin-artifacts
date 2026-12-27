@@ -81,6 +81,7 @@ const ARROW_HEADS_BY_MODE = {
   none: ["none", "none"]
 };
 const LINK_KINDS = ["whiteboard", "design", "design-system", "slides", "doc", "dashboard", "motion", "web"];
+const DRAWING_STYLES = ["watercolor", "comic", "draft", "paper", "blueprint", "marker", "plain"];
 const DRAWING_STYLE_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
 const LINK_CARD_SIZE = { w: 320, h: 56 };
 const ROTATABLE_ELEMENT_TYPES = ["note", "text", "shape", "image", "stroke", "sticker", "link"];
@@ -4891,10 +4892,12 @@ const STORAGE = `(function(){
 try{if(localStorage&&sessionStorage)return;}catch(e){}
 var kept=new WeakMap(),proto=Storage.prototype,FULL=5*1024*1024;
 function of(box){var own=kept.get(box);if(!own)throw new TypeError('Illegal invocation');return own;}
-function put(own,name,value){name=String(name);value=String(value);var size=own.size+value.length-(own.map.has(name)?own.map.get(name).length:-name.length);if(size>FULL)throw new DOMException('The quota has been exceeded.','QuotaExceededError');own.size=size;own.map.set(name,value);}
-function lose(own,name){name=String(name);if(own.map.has(name)){own.size-=name.length+own.map.get(name).length;own.map.delete(name);}}
+function fill(own,name,value){own.size+=value.length-(own.map.has(name)?own.map.get(name).length:-name.length);own.map.set(name,value);}
+function put(own,name,value){name=String(name);value=String(value);if(own.map.get(name)===value)return;if(own.size+value.length-(own.map.has(name)?own.map.get(name).length:-name.length)>FULL)throw new DOMException('The quota has been exceeded.','QuotaExceededError');fill(own,name,value);if(own.note)own.note([name]);}
+function take(own,name){own.size-=name.length+own.map.get(name).length;own.map.delete(name);}
+function lose(own,name){name=String(name);if(!own.map.has(name))return;take(own,name);if(own.note)own.note([name]);}
 var ways={getItem:function(name){var map=of(this).map;name=String(name);return map.has(name)?map.get(name):null;},setItem:function(name,value){put(of(this),name,value);},removeItem:function(name){lose(of(this),name);},
-clear:function(){var own=of(this);own.map.clear();own.size=0;},key:function(at){var names=Array.from(of(this).map.keys());at=at>>>0;return at<names.length?names[at]:null;}};
+clear:function(){var own=of(this),names=Array.from(own.map.keys());own.map.clear();own.size=0;if(own.note&&names.length)own.note(names);},key:function(at){var names=Array.from(of(this).map.keys());at=at>>>0;return at<names.length?names[at]:null;}};
 Object.keys(ways).forEach(function(name){Object.defineProperty(proto,name,{value:ways[name],writable:true,enumerable:true,configurable:true});});
 Object.defineProperty(proto,'length',{get:function(){return of(this).map.size;},enumerable:true,configurable:true});
 ['localStorage','sessionStorage'].forEach(function(which){
@@ -4906,7 +4909,17 @@ deleteProperty:function(to,name){if(typeof name==='string')lose(own,name);else R
 ownKeys:function(to){return Array.from(own.map.keys()).concat(Object.getOwnPropertySymbols(to));},
 getOwnPropertyDescriptor:function(to,name){return own.map.has(name)?{value:own.map.get(name),writable:true,enumerable:true,configurable:true}:Reflect.getOwnPropertyDescriptor(to,name);},
 defineProperty:function(to,name,what){if(typeof name!=='string')return Reflect.defineProperty(to,name,what);put(own,name,what.value);return true;}});
-kept.set(box,own);Object.defineProperty(window,which,{get:function(){return box;},enumerable:true,configurable:true});});
+kept.set(box,own);if(which==='localStorage'&&isList(given.kept))keepUp(own,box);Object.defineProperty(window,which,{get:function(){return box;},enumerable:true,configurable:true});});
+function keepUp(own,box){
+var room=given.room>0?given.room:0,dirty=new Map(),since=new Map(),count=0,over=false,spoke=-1e9,waiting=false,Told=typeof StorageEvent==='function'?StorageEvent:null;
+for(var i=0;i<given.kept.length;i++){var one=given.kept[i];if(isList(one)&&typeof one[0]==='string'&&typeof one[1]==='string')fill(own,one[0],one[1]);}
+own.note=function(names){for(var i=0;i<names.length;i++){dirty.set(names[i],true);since.set(names[i],count+1);}if(waiting)return;var rest=100-(now()-spoke);if(rest<=0)return drain();waiting=true;later(function(){waiting=false;drain();},rest);};
+drain=function(){if(!dirty.size)return;spoke=now();if(own.size>room){if(!over){over=true;tell({kind:'kept',n:++count,over:true});}return;}over=false;var set=[],drop=[];dirty.forEach(function(_,name){since.set(name,count+1);if(own.map.has(name))set[set.length]=[name,own.map.get(name)];else drop[drop.length]=name;});dirty.clear();tell({kind:'kept',n:++count,set:set,drop:drop});};
+absorb=function(said,seen){if(!said||!isList(said.set)||!isList(said.drop))return;since.forEach(function(n,name){if(n<=seen)since.delete(name);});var done=[],i,name,was;function mine(name){return dirty.has(name)||since.get(name)>seen;}
+for(i=0;i<said.drop.length;i++){name=said.drop[i];if(mine(name)||!own.map.has(name))continue;done[done.length]=[name,own.map.get(name),null];take(own,name);}
+for(i=0;i<said.set.length;i++){name=said.set[i][0];was=own.map.has(name)?own.map.get(name):null;if(mine(name)||was===said.set[i][1])continue;done[done.length]=[name,was,said.set[i][1]];fill(own,name,said.set[i][1]);}
+for(i=0;Told&&i<done.length;i++){var event=new Told('storage',{key:done[i][0],oldValue:done[i][1],newValue:done[i][2],url:location.href});Object.defineProperty(event,'storageArea',{value:box});apply(fire,window,[event]);}};
+}
 })();`;
 const SPOTS = `var rolled=[],stay=function(){};on('scroll',function(event){var node=event.target;if(!(node instanceof Element)||node===document.scrollingElement)return;for(var i=0;i<rolled.length;i++)if(rolled[i]===node)return;rolled[rolled.length]=node;},true);
 function trail(node){var up=[],path=[];for(;node&&node!==document.documentElement;node=node.parentElement){if(node.id&&document.getElementById(node.id)===node){up[up.length]=node.id;break;}if(!node.parentElement)return null;for(var n=0,kids=node.parentElement.children;n<kids.length&&kids[n]!==node;)n++;up[up.length]=n;}if(!node)return null;for(var i=up.length-1;i>=0;i--)path[path.length]=up[i];return path;}
@@ -4922,10 +4935,12 @@ ${hand ? "var hear=function(){},lost=hear;" : ""}var given=${gift ? JSON.stringi
 if(typeof given!=='object'||!given)given={};
 var apply=Reflect.apply,read=Object.getOwnPropertyDescriptor(MessageEvent.prototype,'data').get,bare=Object.setPrototypeOf,own=Object.keys,isList=Array.isArray,later=setTimeout,send=MessagePort.prototype.postMessage,now=performance.now.bind(performance),channel=new MessageChannel(),port=channel.port1;
 function tell(message){try{apply(send,port,[message]);}catch(e){}}
+var drain=function(){},absorb=drain;
 var keys=given.keys===true,entered=!keys,hold=Event.prototype.preventDefault,halt=Event.prototype.stopImmediatePropagation;
 // 这里头不能叫到网页的代码，也不能改页面：回调一完浏览器先跑微任务，那时 window.event 还是口子的事件。心跳、进出当场办，别的都等出去了再说。
 port.onmessage=function(event){var data=apply(read,event,[]);if(!data)return;bare(data,null);if(data.ping>=0)tell({kind:'echo',n:data.ping});else if(typeof data.enter==='boolean')entered=!keys||data.enter;else later(function(){told(data);},0);};
-function told(data){if(typeof data.ping==='number'){if(here())tell({kind:'echo',n:data.ping});}else if(typeof data.spots==='number'){var seen=[];try{seen=spots();}catch(e){}tell({kind:'spots',n:data.spots,spots:seen});}${hand ? "else if('inside' in data)hear(plain(data.inside));" : ""}}${hand ? "\nfunction plain(one){if(typeof one==='object'&&one){if(!isList(one))bare(one,null);var names=own(one);for(var i=0;i<names.length;i++)plain(one[names[i]]);}return one;}" : ""}
+function told(data){if(typeof data.ping==='number'){if(here())tell({kind:'echo',n:data.ping});}else if(typeof data.spots==='number'){drain();var seen=[];try{seen=spots();}catch(e){}tell({kind:'spots',n:data.spots,spots:seen});}else if('kept' in data)absorb(plain(data.kept),data.seen);${hand ? "else if('inside' in data){drain();hear(plain(data.inside));}" : ""}}
+function plain(one){if(typeof one==='object'&&one){if(!isList(one))bare(one,null);var names=own(one);for(var i=0;i<names.length;i++)plain(one[names[i]]);}return one;}
 parent.postMessage({boardEmbed:'port',n:given.n},'*',[channel.port2]);
 // 挂在页面上的都经 on 记一份：网页载入完又 document.open、document.write 会把它们全清掉，清了就当场挂回来，赶在新写进来的脚本之前。
 var listen=addEventListener,hung=[];function on(type,hear,capture){hung.push([type,hear,capture]);apply(listen,window,[type,hear,capture]);}
@@ -5101,11 +5116,146 @@ function cellName(table, row, column) {
   const short = (name) => name.length > 16 ? `${[...name].slice(0, 15).join("")}…` : name;
   return `${rowName ? short(rowName) : `第 ${rows.indexOf(row) + 1} 行`} · ${columnName ? short(columnName) : `第 ${columns.indexOf(column) + 1} 列`}`;
 }
+const MAX_DRAWING_LAYERS = 24;
+const MAX_DRAWING_LAYER_NAME_CHARS = 40;
+const DRAWING_LAYER_CACHE_MAX_CHARS = 4194304;
+function drawingLayerName(id) {
+  return sanitizeShortLabel(id.replace(/[-_]/g, " "), MAX_DRAWING_LAYER_NAME_CHARS);
+}
+const NAME = /[A-Za-z_:][\w:.-]*/y;
+const ATTRIBUTE = /[ \t\r\n]+([A-Za-z_:][\w:.-]*)[ \t\r\n]*=[ \t\r\n]*("[^"<]*"|'[^'<]*')/y;
+const TAG_END = /[ \t\r\n]*(\/?)>/y;
+const CLOSING_TAG = /<\/([A-Za-z_:][\w:.-]*)[ \t\r\n]*>/y;
+const PASSED_OVER = [
+  ["<!--", "-->"],
+  ["<![CDATA[", "]]>"]
+];
+function passOver(svg, start) {
+  for (const [opener, closer] of PASSED_OVER) {
+    if (!svg.startsWith(opener, start)) continue;
+    const close = svg.indexOf(closer, start + opener.length);
+    return close < 0 ? -1 : close + closer.length;
+  }
+  return void 0;
+}
+function walkTags(svg, onTag, onEnd = () => {
+}) {
+  const open = [];
+  let at = 0;
+  const read = (pattern) => {
+    pattern.lastIndex = at;
+    const match = pattern.exec(svg);
+    if (match !== null) at = pattern.lastIndex;
+    return match;
+  };
+  while (at < svg.length) {
+    const start = svg.indexOf("<", at);
+    if (start < 0 || open.length === 0 && start !== at) return false;
+    at = start;
+    const skipped = passOver(svg, start);
+    if (skipped !== void 0) {
+      if (skipped < 0 || open.length === 0) return false;
+      at = skipped;
+      continue;
+    }
+    if (svg.startsWith("</", start)) {
+      const closing = read(CLOSING_TAG)?.[1];
+      if (closing === void 0 || closing !== open.pop()) return false;
+      onEnd(open.length, at);
+      if (open.length > 0) continue;
+      return closing === "svg" && at === svg.length;
+    }
+    at = start + 1;
+    const name = read(NAME)?.[0];
+    if (name === void 0) return false;
+    const attributes = [];
+    for (; ; ) {
+      const before = at;
+      const match = read(ATTRIBUTE);
+      if (match === null) break;
+      const [, attribute = "", quoted = ""] = match;
+      if (attributes.some((other) => other.name === attribute)) return false;
+      attributes.push({ name: attribute, at: before, from: at - quoted.length + 1, to: at - 1 });
+    }
+    const slash = read(TAG_END)?.[1];
+    if (slash === void 0 || slash === "/" && open.length === 0) return false;
+    onTag({ name, from: start, open: at, depth: open.length, empty: slash === "/", attributes });
+    if (slash === "") open.push(name);
+  }
+  return false;
+}
+function topParts(svg) {
+  const parts = [];
+  const read = walkTags(
+    svg,
+    (tag) => {
+      if (tag.depth !== 1) return;
+      const id = tag.attributes.find((attribute) => attribute.name === "id");
+      parts.push({ ...tag, to: tag.open, ...id !== void 0 ? { id: svg.slice(id.from, id.to).replace(/\r\n|[\t\r\n]/g, " ") } : {} });
+    },
+    (depth, at) => {
+      const last = parts.at(-1);
+      if (depth === 1 && last !== void 0) last.to = at;
+    }
+  );
+  const entity = (part) => part.attributes.some((attribute) => (attribute.name === "id" || attribute.name === "transform") && svg.slice(attribute.from, attribute.to).includes("&"));
+  return read && !parts.some(entity) ? parts : void 0;
+}
+const HIDDEN_OPACITY = /^[ \t\r\n\f]*[+-]?(?:0+(?:\.0+)?|\.0+)(?:e[+-]?\d+)?%?[ \t\r\n\f]*$/i;
+function readDrawingLayers(svg) {
+  const layers = [];
+  for (const part of topParts(svg) ?? []) {
+    const name = part.name === "g" && part.id !== void 0 ? drawingLayerName(part.id) : "";
+    if (name === "" || part.id === void 0) continue;
+    const hidden = part.attributes.some((attribute) => attribute.name === "opacity" && HIDDEN_OPACITY.test(svg.slice(attribute.from, attribute.to)));
+    layers.push(Object.freeze({ n: layers.length, id: part.id, name, from: part.from, open: part.open, to: part.to, hidden }));
+  }
+  return layers.length === 0 || layers.length > MAX_DRAWING_LAYERS ? void 0 : Object.freeze(layers);
+}
+const layerCache = /* @__PURE__ */ new Map();
+let layerCacheChars = 0;
+function drawingLayersOf(svg) {
+  if (layerCache.has(svg)) return layerCache.get(svg);
+  if ((layerCacheChars += svg.length) > DRAWING_LAYER_CACHE_MAX_CHARS) {
+    layerCache.clear();
+    layerCacheChars = svg.length;
+  }
+  const layers = readDrawingLayers(svg);
+  layerCache.set(svg, layers);
+  return layers;
+}
+const PREFIX = "layers/";
+const MAX_LAYER_PART_CHARS = 400;
+function layerPart(id) {
+  const part = PREFIX + id.replace(/%/g, "%25").replace(/\//g, "%2F").replace(/ /g, "%20");
+  return part.length > MAX_LAYER_PART_CHARS ? null : part;
+}
+function partLayer(part) {
+  if (!part.startsWith(PREFIX) || part.length === PREFIX.length) return null;
+  return part.slice(PREFIX.length).replace(/%20/g, " ").replace(/%2F/g, "/").replace(/%25/g, "%");
+}
+function elementLayers(element) {
+  if (element?.type !== "image") return void 0;
+  const svg = decodeSvgDataUrl(element.src, true);
+  const layers = svg === void 0 ? void 0 : drawingLayersOf(svg);
+  return svg === void 0 || layers === void 0 ? void 0 : { svg, layers };
+}
+function onlyLayer(element, id) {
+  const drawing = elementLayers(element);
+  const same = drawing?.layers.filter((layer) => layer.id === id);
+  return drawing && same?.length === 1 ? { svg: drawing.svg, layer: same[0] } : void 0;
+}
+function layerDrawn(element, part) {
+  const id = partLayer(part);
+  const found = id === null ? void 0 : onlyLayer(element, id);
+  return found ? found.svg.slice(found.layer.from, found.layer.to) : null;
+}
 export {
   ANCHOR_KIND_LABELS,
   BOARD_FILE_FORMAT,
   BOARD_FILE_VERSION,
   BOARD_META_PATH,
+  DRAWING_STYLES,
   ELEMENT_ID_PATTERN,
   ELEMENT_TYPES,
   FLUSH_STYLE,
@@ -5120,18 +5270,24 @@ export {
   commentAnchorMembers,
   composeBoard,
   decomposeBoard,
+  drawingLayerName,
+  elementLayers,
   encodeCommentAnchor,
   encodeItemsAnchor,
   followedStickers,
   isBoxElement,
+  layerDrawn,
+  layerPart,
   normalizeCommentLabelText,
   normalizeElement,
   normalizeImageSource,
+  onlyLayer,
   orderElementsForReading,
   pageKey,
   parseBoardContent,
   parseBoardFile,
   partCell,
+  partLayer,
   partText,
   textParts,
   toStoredElement,

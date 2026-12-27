@@ -2,11 +2,12 @@
 /**
  * Where the row each comment on words or a cell is about lies, read off the
  * page after it is drawn: its pin stands outside the element, level with it.
+ * A comment on a drawing's layer stands at the corner of where the layer is drawn.
  */
 
 import { useLayoutEffect, useState } from 'react';
 import type { CommentThread, JsonRecord, TextTools } from '@openartifactsai/runtime';
-import { drawnText, elementLayoutBox, partText, shownTurn, TEXT_PROFILES, type BoardElement, type ElementMeasures } from '@openartifactsai/whiteboard-core';
+import { drawnText, elementLayoutBox, partLayer, partText, shownTurn, TEXT_PROFILES, type BoardElement, type ElementMeasures } from '@openartifactsai/whiteboard-core';
 import { drawnStart, partHolder } from '../elements/drawn-words.ts';
 import { elementDomId } from '../elements/item.tsx';
 import { serializeEditorText } from '../elements/rich-text.ts';
@@ -16,6 +17,7 @@ import { surfaceRef } from '../canvas/surface.ts';
 import { maybeSession } from '../services/session.ts';
 import { useCamera } from '../state/camera.ts';
 import { useSelection } from '../state/selection.ts';
+import { layerFrame } from './layer-spot.ts';
 import { saidPlace, saidRange, useSaid } from './said.ts';
 
 /** The ends of a row on an element's right and left edges (board units). */
@@ -72,22 +74,31 @@ function measure(locations: readonly (JsonRecord | undefined)[], elements: reado
     const key = spotKey(location);
     if (!place || key === null || spots.has(key)) continue;
     const element = byId.get(place.id);
-    const node = element && document.getElementById(elementDomId(element.id));
     const box = element && elementLayoutBox(element, measures);
-    if (!element || !node || !box || partText(element, place.part) === null) continue;
+    if (!element || !box) continue;
+    const centre = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+    const turn = shownTurn(element);
+    /** The two ends, at height `y`, of something between `from` and `to` in the element as it lies before turning. */
+    const stand = (from: number, to: number, y: number): void => {
+      const tenth = (point: Point): Point => ({ x: Math.round(point.x * 10) / 10, y: Math.round(point.y * 10) / 10 });
+      spots.set(key, {
+        right: tenth(turned({ x: to, y }, centre, turn)),
+        left: tenth(turned({ x: from, y }, centre, turn)),
+        picked: picked.ids.includes(element.id) && picked.editing === null && picked.layer === null,
+      });
+    };
+    if (partLayer(place.part) !== null) {
+      const frame = layerFrame(element, place.part);
+      if (frame) stand(frame.x, frame.x + frame.w, frame.y);
+      continue;
+    }
+    const node = document.getElementById(elementDomId(element.id));
+    if (!node || partText(element, place.part) === null) continue;
     const rect = drawnBox(node, element, place.part, place.anchor, words);
     if (!rect) continue;
     const middle = screenToBoard(camera, { x: rect.left + rect.width / 2 - surface.left, y: rect.top + rect.height / 2 - surface.top });
-    const centre = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
-    const turn = shownTurn(element);
     // The row's height in the element as it lies before turning.
-    const { y } = turned(middle, centre, -turn);
-    const tenth = (point: Point): Point => ({ x: Math.round(point.x * 10) / 10, y: Math.round(point.y * 10) / 10 });
-    spots.set(key, {
-      right: tenth(turned({ x: box.x + box.w, y }, centre, turn)),
-      left: tenth(turned({ x: box.x, y }, centre, turn)),
-      picked: picked.ids.includes(element.id) && picked.editing === null,
-    });
+    stand(box.x, box.x + box.w, turned(middle, centre, -turn).y);
   }
   return spots;
 }
@@ -104,10 +115,11 @@ export function useRowSpots(
   const zoom = useCamera((state) => state.camera.zoom);
   const ids = useSelection((state) => state.ids);
   const editing = useSelection((state) => state.editing);
+  const layer = useSelection((state) => state.layer);
   const [spots, setSpots] = useState<ReadonlyMap<string, RowSpot>>(new Map());
   useLayoutEffect(() => {
     const next = measure([...threads.map((thread) => thread.location), draft?.location, ...drafts.map((one) => one.anchor.location)], elements, measures);
     setSpots((was) => (JSON.stringify([...was]) === JSON.stringify([...next]) ? was : next));
-  }, [threads, draft, drafts, elements, measures, said, zoom, ids, editing]);
+  }, [threads, draft, drafts, elements, measures, said, zoom, ids, editing, layer]);
   return spots;
 }

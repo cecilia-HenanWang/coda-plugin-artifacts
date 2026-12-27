@@ -46,7 +46,7 @@ const noop = () => () => {};
  */
 export async function connectFile({ id, path, session, target, recipients, signal, report, connect, versionText, unsent, limits = {} }) {
   const link = createLink(); // 事件原样交给各项，各自问它要哪几条
-  const comments = connectComments({ id, session, link, target, recipients });
+  const comments = connectComments({ id, session, link, target, recipients, sight: () => focus.now() });
   const history = connectHistory({ id, session, link, show: versionText });
   // 这个画面的编号：事件流带着它，模块才知道画面还在不在。视图不是安全上下文，没有 crypto.randomUUID。
   const view = `v-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;

@@ -16,6 +16,7 @@ import { documentAt, readHistory } from './history.mjs';
 import { allFormats, formatOf } from './formats/index.mjs';
 import { TEXT_PATH } from './formats/text-file.mjs';
 import { parseItem } from './items.mjs';
+import { keptFor } from './kept.mjs';
 import { createNotices } from './notice.mjs';
 import { TEXT_KIND } from './protocols.mjs';
 import { checkOperation, requestOf, runtimeFor, staleMessage, unchangedSince } from './runtime.mjs';
@@ -153,6 +154,12 @@ export function createTextTools({ host, buffer, comments }) {
   const state = host.stateDir;
   const notices = createNotices({ state, buffer, comments, toolName: host.toolName });
   const runtime = runtimeFor(buffer, state);
+  const remembered = keptFor(buffer, state);
+  /** 改完提一句网页记着哪几个名字：画面上读到的可能还是记着的旧值，不是刚写的默认值。 */
+  const rememberedIn = async (meta) => {
+    const kept = formatOf(meta.path).keeps ? await remembered.names(meta.id) : undefined;
+    return kept ? { kept: kept.names, ...(kept.more > 0 ? { keptMore: kept.more } : {}) } : {};
+  };
   const paged = new Map(); // 文件编号 + 会话 → { version, ranges, long }：这一版分段读过哪些行、哪些行太长没读出来
   const keyOf = (id, session) => `${id}\0${session}`;
   // 记下这次读到的一段。回答 { all（各段合起来从第 1 行连到末行）, whole（而且没有读不出来的行） }。
@@ -312,6 +319,7 @@ export function createTextTools({ host, buffer, comments }) {
         ...(item ? { item, ...(inferred ? { inferred: true } : {}) } : {}),
         ...(notice ? { notice } : {}),
         ...anchors,
+        ...await rememberedIn(meta),
         ...(await notices.afterCall(meta.id, { session, item })),
       });
       const staled = async (error) => ({

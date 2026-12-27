@@ -315,7 +315,7 @@ test('连点两下而没送到：后到的那次得到同一个失败，不自�
 test('连点两下，中间画面动了：只发一封，信里写着点第一下时正看着哪里', async (t) => {
   const env = await baselineEnv(t);
   const thread = await env.comments.create(env.id, onElement(['e3'], '改成红色'));
-  const at = (x) => ({ viewport: { x, y: 0, w: 800, h: 600, zoom: 1 } });
+  const at = (x) => ({ version: 1, seeing: { x, y: 0, w: 800, h: 600, zoom: 1, ids: [] }, selected: null });
   const views = [at(0), at(40)];
   await lateTwin(env, () => env.comments.send(env.id, thread.id, { session: 's1', view: views.shift() }));
   assert.equal(env.mock.told.length, 1);

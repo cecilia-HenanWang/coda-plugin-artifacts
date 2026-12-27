@@ -69,7 +69,7 @@ test('大的、故意写坏的也一下就好', () => {
 });
 
 /** 把引导脚本放在假的页面里跑一遍，看它说了什么、给了网页什么。 */
-function run(script, name) {
+function run(script, name, { performance: watch = performance, setTimeout: wait = setTimeout } = {}) {
   const said = [];
   const offered = [];
   class Port { postMessage(message) { said.push(message); } }
@@ -85,7 +85,7 @@ function run(script, name) {
   const document = new Document();
   const listeners = []; // 挂在 window 上的
   const later = [];
-  const context = vm.createContext({ window, parent, MessagePort: Port, MessageEvent, MessageChannel: class { port1 = port1; port2 = port2; }, Event: Plain, Document, Element: Plain, EventTarget: Plain, Node, UIEvent: Plain, HTMLFormElement: Plain, Storage, DOMException, performance, document, matchMedia() {}, addEventListener: (...one) => listeners.push(one), setTimeout: (run, ms) => (ms === 0 ? later.push(run) : setTimeout(run, ms)) });
+  const context = vm.createContext({ window, parent, MessagePort: Port, MessageEvent, MessageChannel: class { port1 = port1; port2 = port2; }, Event: Plain, Document, Element: Plain, EventTarget: Plain, Node, UIEvent: Plain, HTMLFormElement: Plain, Storage, StorageEvent: class extends Plain { constructor(type, init) { super(type); Object.assign(this, init); } }, location: { href: 'about:blank' }, DOMException, performance: watch, document, matchMedia() {}, addEventListener: (...one) => listeners.push(one), setTimeout: (run, ms) => (ms === 0 ? later.push(run) : wait(run, ms)) });
   vm.runInContext(script, context);
   const happen = (type, event) => { for (const [name, hear] of [...listeners]) if (name === type) hear(event); };
   /** 口子上来一句；`settle` 做完回调外面的那一步。 */
@@ -221,6 +221,163 @@ test('网页的存储：随机地用，和一张普通的表比；满不满算�
       assert.deepEqual([box.length, box.getItem(name), name in box], [table.size, table.get(name) ?? null, table.has(name)]);
       assert.deepEqual([...Object.keys(box)].sort(), [...table.keys()].sort());
     }
+  }
+});
+
+/** 自己走的钟：`pass(毫秒)` 到点的挨个叫。 */
+function ownClock() {
+  let at = 1000;
+  const due = [];
+  return {
+    performance: { now: () => at },
+    setTimeout: (run, ms) => due.push({ run, at: at + ms }),
+    pass(ms) {
+      const end = at + ms;
+      for (;;) {
+        const next = due.filter((one) => one.at <= end).sort((a, b) => a.at - b.at)[0];
+        if (!next) break;
+        due.splice(due.indexOf(next), 1);
+        at = Math.max(at, next.at);
+        next.run();
+      }
+      at = end;
+    },
+  };
+}
+const keeping = (kept, more = {}) => JSON.stringify({ n: 1, state: null, max: 100, keys: false, kept, room: 40, ...more });
+/** 口子上说过的、关于记住的那几句，去掉原型好比。 */
+const keptIn = (said) => JSON.parse(JSON.stringify(said.filter(({ kind }) => kind === 'kept')));
+
+test('记得住的网页：一开始就读得到记着的；改了头一次马上说，之后 100 毫秒说一次，只说改了的；sessionStorage 不说', () => {
+  const clock = ownClock();
+  const page = run(bootScript(), keeping([['count', '3'], ['__proto__', '怪名字'], ['a', '1']]), clock);
+  const { localStorage: box, sessionStorage: other } = page.window;
+  assert.deepEqual([box.getItem('count'), box.getItem('__proto__'), box.length, other.length], ['3', '怪名字', 3, 0]);
+  other.setItem('x', '1');
+  box.setItem('count', '3'); // 没变
+  clock.pass(500);
+  assert.deepEqual(keptIn(page.said), []);
+  box.setItem('count', '4');
+  assert.deepEqual(keptIn(page.said), [{ kind: 'kept', n: 1, set: [['count', '4']], drop: [] }]);
+  for (let n = 5; n < 500; n += 1) box.count = n;
+  box.removeItem('a');
+  box.setItem('__proto__', '改了');
+  box.setItem('b', '1');
+  delete box.b;
+  assert.equal(keptIn(page.said).length, 1);
+  clock.pass(100);
+  assert.deepEqual(keptIn(page.said)[1], { kind: 'kept', n: 2, set: [['count', '499'], ['__proto__', '改了']], drop: ['a', 'b'] });
+  for (let n = 0; n < 60; n += 1) { box.count = n; clock.pass(16); } // 一帧写一次的
+  assert.ok(keptIn(page.said).length <= 14, String(keptIn(page.said).length));
+  clock.pass(200);
+  box.clear();
+  assert.deepEqual(keptIn(page.said).at(-1).drop.sort(), ['__proto__', 'count']);
+});
+
+test('没给要记的（白板的网页卡片）：和原来一样，什么都不往外说', () => {
+  const clock = ownClock();
+  const page = run(bootScript(), JSON.stringify({ n: 1, state: null, max: 100, keys: true }), clock);
+  page.window.localStorage.setItem('a', '1');
+  clock.pass(1000);
+  assert.deepEqual(keptIn(page.said), []);
+  assert.equal(page.window.localStorage.getItem('a'), '1');
+});
+
+test('问滚到哪、收到给手的话以前，先把攒着的说完', () => {
+  const clock = ownClock();
+  const page = run(bootScript({ hand: 'function (line) { line.listen(function (one) { line.say(one); }); }' }), keeping([]), clock);
+  const box = page.window.localStorage;
+  box.a = 1;
+  box.a = 2;
+  page.hear({ spots: 1 });
+  box.a = 3;
+  page.hear({ inside: { hi: 1 } });
+  assert.deepEqual(page.said.map((one) => one.kind ?? 'inside'), ['kept', 'kept', 'spots', 'kept', 'inside']);
+  assert.equal(keptIn(page.said).at(-1).set[0][1], '3');
+  clock.pass(200);
+  assert.equal(keptIn(page.said).length, 3, '说完了不再说一遍');
+});
+
+test('放不下：只说一句超了、不送内容，网页照常用；降下来以后把改过的一起补上', () => {
+  const clock = ownClock();
+  const page = run(bootScript(), keeping([['a', '1']]), clock);
+  const box = page.window.localStorage;
+  box.big = 'x'.repeat(50);
+  clock.pass(200);
+  box.b = '2';
+  clock.pass(200);
+  assert.deepEqual(keptIn(page.said), [{ kind: 'kept', n: 1, over: true }]);
+  assert.equal(box.big.length, 50);
+  box.big = 'x';
+  clock.pass(200);
+  assert.deepEqual(keptIn(page.said)[1], { kind: 'kept', n: 2, set: [['big', 'x'], ['b', '2']], drop: [] });
+});
+
+test('别处改了：替身先换好，再一项一个发 storage；没变的不发；一项项删掉的一项项说；还没交出去的那几项不盖', () => {
+  const clock = ownClock();
+  const page = run(bootScript(), keeping([['a', '1'], ['b', '1'], ['c', '1']]), clock);
+  const box = page.window.localStorage;
+  const seen = [];
+  page.listeners.push(['storage', (event) => seen.push([event.key, event.oldValue, event.newValue, event.storageArea === box, box.length])]);
+  page.hear({ kept: { set: [['a', '2'], ['b', '1'], ['__proto__', 'x']], drop: ['c', '没有的'] }, seen: 0 });
+  assert.deepEqual(seen, [['c', '1', null, true, 3], ['a', '1', '2', true, 3], ['__proto__', null, 'x', true, 3]]);
+  assert.deepEqual(keptIn(page.said), [], '不再说回去');
+  box.a = '我的'; // 第 1 次说
+  page.hear({ kept: { set: [['a', '他的'], ['b', '他的']], drop: [] }, seen: 0 });
+  assert.deepEqual([box.a, box.b], ['我的', '他的']);
+  page.hear({ kept: { set: [['a', '后来的']], drop: [] }, seen: 1 });
+  assert.equal(box.a, '后来的');
+  box.b = '又一个'; // 还攒着
+  page.hear({ kept: { set: [['b', '晚的']], drop: [] }, seen: 1 });
+  assert.equal(box.b, '又一个');
+  clock.pass(200);
+  seen.length = 0;
+  page.hear({ kept: { set: [], drop: ['a', 'b', '__proto__'] }, seen: 2 });
+  assert.deepEqual([seen.map(([key, , value, , left]) => [key, value, left]), box.length], [[['a', null, 0], ['b', null, 0], ['__proto__', null, 0]], 0], '是几项就说几项，不合成一句全清了');
+});
+
+test('随机：框里、别处同时改，话在路上走走停停，都到了以后两边一样', () => {
+  for (let seed = 1; seed <= 60; seed += 1) {
+    const { int, pick } = random(seed);
+    const clock = ownClock();
+    const names = ['a', 'b', '__proto__', ''];
+    let mine = new Map([['a', '0']]);
+    const page = run(bootScript(), keeping([...mine]), clock);
+    const box = page.window.localStorage;
+    let read = 0; // 框里说的，外面收到哪了
+    let seen = 0;
+    const toFrame = [];
+    const receive = () => {
+      const one = page.said[read];
+      if (!one) return;
+      read += 1;
+      if (one.kind !== 'kept' || one.over) return;
+      seen = one.n;
+      mine = new Map(mine);
+      for (const name of one.drop) mine.delete(name);
+      for (const [name, value] of one.set) mine.set(name, value);
+    };
+    for (let step = 0; step < 80; step += 1) {
+      const name = pick(names);
+      const does = int(7);
+      if (does <= 1) box.setItem(name, `框${step}${'x'.repeat(pick([0, 0, 45]))}`);
+      else if (does === 2) box.removeItem(name);
+      else if (does === 3) {
+        const set = int(3) > 0;
+        if (set) mine.set(name, `外${step}`); else mine.delete(name);
+        toFrame.push({ kept: { set: set ? [[name, `外${step}`]] : [], drop: set ? [] : [name] }, seen });
+      } else if (does === 4) receive();
+      else if (does === 5 && toFrame.length > 0) page.hear(toFrame.shift());
+      else clock.pass(int(150));
+    }
+    for (const name of names) box.removeItem(name); // 降下来，不然超着的不说
+    box.setItem('a', '最后');
+    for (let n = 0; n < 5; n += 1) {
+      clock.pass(200);
+      while (toFrame.length > 0) page.hear(toFrame.shift());
+      while (page.said[read]) receive();
+    }
+    assert.deepEqual([...names.filter((name) => box.getItem(name) !== null)].map((name) => [name, box.getItem(name)]).sort(), [...mine].sort(), `种子 ${seed}`);
   }
 });
 
@@ -364,6 +521,10 @@ test('口子上来的话：不认得的、编号不对的不收', () => {
   const good = [['main', 2], 0, 480];
   assert.deepEqual(readPortMessage({ kind: 'spots', n: 3, spots: [good, [['main'], '0', 1], [[{}], 0, 1], [[], 0], null, [[], NaN, 1]] }), { kind: 'spots', n: 3, spots: [good] });
   assert.deepEqual(readPortMessage({ kind: 'spots', n: 3, spots: '坏的' }).spots, []);
+  const kept = { kind: 'kept', n: 2, set: [['__proto__', '1']], drop: ['a'] };
+  assert.deepEqual(readPortMessage(kept), kept);
+  assert.deepEqual(readPortMessage({ kind: 'kept', n: 2, over: true, set: 1 }), { kind: 'kept', n: 2, over: true });
+  for (const bad of [{ ...kept, n: '2' }, { ...kept, set: [['a']] }, { ...kept, set: [['a', 1]] }, { ...kept, set: {} }, { ...kept, drop: [1] }, { kind: 'kept', n: 1 }]) assert.equal(readPortMessage(bad), undefined, JSON.stringify(bad));
 });
 
 test('放不放得了隔离框：看函数在不在；名字在、没有函数的是访客和好友那里，连名字都没有的是老客户端', () => {

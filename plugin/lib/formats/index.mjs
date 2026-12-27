@@ -50,11 +50,12 @@
 // - folds(text)（可选）→ 助手读整份文字时折起来的几段 [{ start, end }]（按先后、不重叠）：内嵌的图片、字体、脚本库（lib/folds.mjs，写回时换回原文）；
 // - wholeText（可选）：整份文字就是一个文档 text/body，助手用 text@1 读写（text-file.mjs 的 textMembers 带着它）；
 // - anchorSummary(thread)（可选）→ 批注列表（artifact@1 的 threads）里这一条锚着什么，几个简短的键并进摘要（白板：{ ids }，文档：{ quote }）；
-// - viewForAgent(view, documents)（可选）→ 人发批注那一刻正看着哪里，写进那封信的一行（视图随请求带来，不存；documents 不知道时为 null）；形状不对回答 undefined。没有这个成员的格式不带；
 // - focusForAgent({ seeing, selected }, documents)（可选）→ 人的焦点给助手看的样子（artifact@1 的 focus）：{ seeing?, selected? }。
 //   seeing、selected 是这种格式的编辑器报上来的（selected 和批注线程的 location 一个样子），形状不对的不带；documents 是画面报来的那一版的全部文档
 //   （位置就是在它上面量的，不一定是现在的）；不知道是哪一版、读不出为 null，这时不说标题和「在哪」。
 //   selected 里的键同 anchorSummary，另带 where（describeAnchor 那一句）；
+// - sightForAgent(answer, stage)（可选，有它的要有 focusForAgent）→ 人发批注那一刻正看着哪里，写进那封信的一句；answer 是 focusForAgent 的回答，stage 是「（第 12 版）」这样一段（没有为空串），
+//   说不出看着哪回答 undefined。没有这个成员的格式，信里不带这一行；
 // - pointNote（可选）→ point 说亮了时每次都带的一句：这种格式有哪些地方会圈不出来、画面又不报回来；
 // - describeAnchor(thread, documents) → 发给会话的批注知会里，锚点指向哪里（「锚点：」后的第一段，标签和详情由通用代码接上）：
 //   documents 是现在的全部文档（路径 → 文档，含只在内存里的）；
@@ -66,6 +67,7 @@
 // - wholePanel（可选）→ 面板挂在整份上的格式：新开的那条批注的锚 { anchor, label, location }。propose 不用给 at，给了也不看；没有它的格式照 anchorFor；
 // - panelGuide（可选，有 kit 时用）→ 面板写法的说明在哪：propose 收到写错的面板时接在原因后面；
 // - proposalHint(toolName)（可选，有 kit 时用）→ 批注的来信里多的一句：可以给一块能调的面板、用哪个工具、写法在哪；
+// - keeps（可选）→ 这种文件自己会记东西（网页的 localStorage、boardEmbed），跟着文件存（kept.mjs）；
 // - editHint → 知会（批注、提问）的最后一行，教 agent 用哪些工具改这类文件，一行字符串（白板：读写白板的工具名和 ifMatch 的用法）；
 //   提到工具名的适配器给函数 (toolName) => 字符串，工具名问适配层（host.toolName）要，不自己写死；不提工具名的给字符串。取用走 editHintOf。
 //   工具名要是清单生成的会话工具，test/skill.test.mjs 核对。

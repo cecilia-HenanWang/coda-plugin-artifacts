@@ -10,6 +10,7 @@ import {
 import { setWheelZooms } from '@openartifactsai/editor-kit';
 import type { Chrome } from '@openartifactsai/editor-kit/chrome';
 import { sayAbout, type SayTarget } from '../collab/say.ts';
+import { pickedLayerPart } from '../collab/layer-spot.ts';
 import { typedPick } from '../collab/say-words.ts';
 import { screenToBoard } from '../lib/camera.ts';
 import { waitForFileChoice } from '../lib/file-choice.ts';
@@ -58,6 +59,8 @@ const picked = (): ElementId[] => [...useSelection.getState().ids];
 function sayTarget({ at, cell }: Extract<Do, { do: 'say' }>): SayTarget {
   if (cell) return { kind: 'part', id: cell.table, part: cellPart(cell.row, cell.col), words: null };
   if (at !== null) return { kind: 'point', point: at };
+  const layer = pickedLayerPart();
+  if (layer) return { kind: 'part', ...layer, words: null };
   const { editing } = useSelection.getState();
   if (editing?.kind === 'cell') {
     const part = cellPart(editing.row, editing.col);

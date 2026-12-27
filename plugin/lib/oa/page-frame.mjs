@@ -6,20 +6,20 @@ const PLACES = 5e3;
 const DEEP = 2e3;
 const about$1 = (data) => typeof data === "object" && data !== null ? data : {};
 const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
-const isText = (value, most = LONG) => typeof value === "string" && value.length <= most;
-const isWhole = (value) => isText(value, WHOLE);
+const isText$1 = (value, most = LONG) => typeof value === "string" && value.length <= most;
+const isWhole = (value) => isText$1(value, WHOLE);
 const listOf = (value, good, most = 200) => Array.isArray(value) && value.length <= most && value.every((one) => good(one));
 const isRect = (data) => ["x", "y", "width", "height"].every((key) => isNumber(about$1(data)[key]));
 const isSpot$1 = (data) => isNumber(about$1(data).x) && isNumber(about$1(data).y) && typeof about$1(data).taken === "boolean";
 const isPlaced = (data) => isRect(data) && (about$1(data).spot === void 0 || about$1(data).spot === null || isSpot$1(about$1(data).spot)) && maybe(about$1(data).out, (out) => ["up", "down", "left", "right"].includes(out));
-const isPlace = (data) => isText(about$1(data).id) && (about$1(data).rect === null || isPlaced(about$1(data).rect));
+const isPlace = (data) => isText$1(about$1(data).id) && (about$1(data).rect === null || isPlaced(about$1(data).rect));
 const isPair = (data) => Array.isArray(data) && data.length === 2 && data.every(isNumber);
-const isStep = (data) => Array.isArray(data) && data.length === 3 && isText(data[0]) && isNumber(data[1]) && isNumber(data[2]);
+const isStep = (data) => Array.isArray(data) && data.length === 3 && isText$1(data[0]) && isNumber(data[1]) && isNumber(data[2]);
 function isDescribed(data) {
   const { n, words, tag, drawn, rect, trail, copy, near, size, wide, spot, empty, beside } = about$1(data);
-  return isNumber(n) && isText(words) && isText(tag) && typeof drawn === "boolean" && isRect(rect) && isPair(size) && isNumber(wide) && (spot === void 0 || isPair(spot)) && (empty === void 0 || empty === true && spot !== void 0) && (beside === void 0 || isText(about$1(beside).words) && isText(about$1(beside).tag)) && (trail === void 0 || listOf(trail, isStep, DEEP)) && (copy === void 0 || isPair(copy)) && (near === void 0 || Array.isArray(near) && isNumber(near[0]) && isText(near[1]));
+  return isNumber(n) && isText$1(words) && isText$1(tag) && typeof drawn === "boolean" && isRect(rect) && isPair(size) && isNumber(wide) && (spot === void 0 || isPair(spot)) && (empty === void 0 || empty === true && spot !== void 0) && (beside === void 0 || isText$1(about$1(beside).words) && isText$1(about$1(beside).tag)) && (trail === void 0 || listOf(trail, isStep, DEEP)) && (copy === void 0 || isPair(copy)) && (near === void 0 || Array.isArray(near) && isNumber(near[0]) && isText$1(near[1]));
 }
-const isShort = (value) => isText(value);
+const isShort = (value) => isText$1(value);
 const maybe = (value, good) => value === void 0 || good(value);
 const isRule = (data) => Array.isArray(data) && data.length === 2 && isNumber(data[0]) && listOf(data[1], isNumber, 50);
 function isSource(data) {
@@ -56,16 +56,16 @@ function readInside(data) {
       case "ring":
         return (it.at === null || isDescribed(it.at)) && isNumber(it.up) && typeof it.more === "boolean";
       case "mark":
-        return isText(it.id) && isRect(it.rect);
+        return isText$1(it.id) && isRect(it.rect);
       case "where":
         return (it.select === null || isPlaced(it.select)) && listOf(it.places, isPlace, PLACES);
       case "words":
-        return (it.at === null || isDescribed(it.at)) && isText(it.text) && isText(it.before) && isText(it.after);
+        return (it.at === null || isDescribed(it.at)) && isText$1(it.text) && isText$1(it.before) && isText$1(it.after);
       case "patched":
       case "revealed":
         return isNumber(it.id) && typeof it.ok === "boolean";
       case "added":
-        return isText(it.name) && typeof it.ok === "boolean";
+        return isText$1(it.name) && typeof it.ok === "boolean";
       case "why":
         return isNumber(it.id) && (it.found === null || listOf(it.found, isFound)) && listOf(it.unread, isShort);
       default:
@@ -584,6 +584,8 @@ const pageClock = { now: () => performance.now(), setTimeout: (callback, ms) => 
 const newRun = () => Array.from({ length: 16 }, () => Math.floor(Math.random() * 36).toString(36)).join("");
 const about = (data) => typeof data === "object" && data !== null ? data : {};
 const isSpot = (one) => Array.isArray(one) && one.length === 3 && [one[1], one[2]].every((at) => typeof at === "number" && Number.isFinite(at)) && Array.isArray(one[0]) && one[0].length < 200 && one[0].every((step) => typeof step === "number" || typeof step === "string");
+const isText = (one) => typeof one === "string";
+const isItem = (one) => Array.isArray(one) && one.length === 2 && one.every(isText);
 const isPortOffer = (data, n) => about(data).boardEmbed === "port" && about(data).n === n;
 const isSaveMessage = (data) => about(data).boardEmbed === "save" && typeof about(data).state === "string";
 function readPortMessage(data) {
@@ -596,13 +598,18 @@ function readPortMessage(data) {
   if (kind === "link" && typeof href === "string" && href !== "" && href.length <= 4096) return { kind, href };
   if (kind === "missing") return { kind, n: typeof n === "number" && n > 0 ? n : 1 };
   if (kind === "spots" && typeof n === "number") return { kind, n, spots: Array.isArray(about(data).spots) ? about(data).spots.filter(isSpot).slice(0, 20) : [] };
+  if (kind === "kept" && typeof n === "number") {
+    const { over, set, drop } = about(data);
+    if (over === true) return { kind, n, over };
+    if (Array.isArray(set) && set.every(isItem) && Array.isArray(drop) && drop.every(isText)) return { kind, n, set, drop };
+  }
   return void 0;
 }
 const PORT_MS = 500;
 const SPOTS_MS = 200;
 const opening = createOpenGate();
-const giftFor = ({ n, state, keyboard, spots }) => {
-  const gift = { n, state: state?.value ?? null, max: state?.max ?? 0, keys: keyboard === true, ...spots ? { spots } : {} };
+const giftFor = ({ n, state, keyboard, spots, kept, room }) => {
+  const gift = { n, state: state?.value ?? null, max: state?.max ?? 0, keys: keyboard === true, ...spots ? { spots } : {}, ...kept ? { kept, room: room ?? 0 } : {} };
   return JSON.stringify(gift);
 };
 function runFrame(frame, { n, on, state = () => void 0, keyboard: keys, hand = () => void 0 }) {
@@ -613,6 +620,7 @@ function runFrame(frame, { n, on, state = () => void 0, keyboard: keys, hand = (
   let loads = 0;
   let ended = false;
   let closeHand;
+  let heardKept = 0;
   let asked = 0;
   let answer = null;
   let waiting = setTimeout(on.quiet, SPEAK_MS);
@@ -649,7 +657,10 @@ function runFrame(frame, { n, on, state = () => void 0, keyboard: keys, hand = (
     else if (message.kind === "link") void (opening.pass() && on.link?.(message.href));
     else if (message.kind === "missing") on.missing(message.n);
     else if (message.kind === "inside") hand()?.hear(message.message);
-    else if (message.kind === "spots") {
+    else if (message.kind === "kept") {
+      heardKept = message.n;
+      on.kept?.(message);
+    } else if (message.kind === "spots") {
       if (message.n === asked) answer?.(message.spots);
     } else if (message.n < 0) leaving.echo(message.n);
     else if (heartbeat.echo(message.n)) on.silent(false);
@@ -669,7 +680,11 @@ function runFrame(frame, { n, on, state = () => void 0, keyboard: keys, hand = (
       else waiting = setTimeout(up, SPEAK_MS);
       return;
     }
-    if (isSaveMessage(event.data) && state()?.save(event.data.state)) given = event.data.state;
+    const kept = isSaveMessage(event.data) ? state() : void 0;
+    if (!kept) return;
+    const was = given;
+    given = event.data.state;
+    if (!kept.save(event.data.state)) given = was;
   };
   const onLoad = () => {
     loads += 1;
@@ -695,6 +710,7 @@ function runFrame(frame, { n, on, state = () => void 0, keyboard: keys, hand = (
   let closed = false;
   return {
     tellState,
+    tellKept: ({ set, drop }) => tell({ kept: { set, drop }, seen: heardKept }),
     spots(ms = SPOTS_MS) {
       if (ended || port === null) return Promise.resolve([]);
       answer?.([]);

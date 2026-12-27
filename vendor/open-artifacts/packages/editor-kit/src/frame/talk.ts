@@ -36,17 +36,25 @@ export type PortMessage =
   | { kind: 'missing'; n: number }
   /** 答第 `n` 次问：滚到了哪几处。 */
   | { kind: 'spots'; n: number; spots: Spot[] }
+  /** 网页的 `localStorage` 改了哪几项；第 `n` 句。 */
+  | { kind: 'kept'; n: number; set: [string, string][]; drop: string[] }
+  /** 改到放不下了：改的先不说，降下来再一起说。 */
+  | { kind: 'kept'; n: number; over: true }
   /** 框里另带的那一段（`boot.ts` 的 HandLine）说的，原样交出去：里面有哪几种由它自己定，加新的不用动这里。 */
   | { kind: 'inside'; message: unknown };
 
-/** 页面在私有口子上说的：第几次心跳；进去了、出来了；第几次问滚到哪了；给另带的那一段的。 */
-export type FrameMessage = { ping: number } | { enter: boolean } | { spots: number } | { inside: unknown };
+/** 页面在私有口子上说的：第几次心跳；进去了、出来了；第几次问滚到哪了；给另带的那一段的；
+ *  别处改了 `localStorage` 的哪几项，和到这时收到它第几句 `kept`。 */
+export type FrameMessage = { ping: number } | { enter: boolean } | { spots: number } | { inside: unknown } | { kept: { set: [string, string][]; drop: string[] }; seen: number };
 
 const about = (data: unknown): Record<string, unknown> => (typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {});
 
 /** 这几处原样交给下一次的框，只看形状。 */
 const isSpot = (one: unknown): one is Spot => Array.isArray(one) && one.length === 3 && [one[1], one[2]].every((at) => typeof at === 'number' && Number.isFinite(at))
   && Array.isArray(one[0]) && one[0].length < 200 && one[0].every((step) => typeof step === 'number' || typeof step === 'string');
+
+const isText = (one: unknown): one is string => typeof one === 'string';
+const isItem = (one: unknown): one is [string, string] => Array.isArray(one) && one.length === 2 && one.every(isText);
 
 export const isPortOffer = (data: unknown, n: number): data is PortOffer => about(data).boardEmbed === 'port' && about(data).n === n;
 export const isSaveMessage = (data: unknown): data is SaveMessage => about(data).boardEmbed === 'save' && typeof about(data).state === 'string';
@@ -62,5 +70,10 @@ export function readPortMessage(data: unknown): PortMessage | undefined {
   if (kind === 'link' && typeof href === 'string' && href !== '' && href.length <= 4096) return { kind, href };
   if (kind === 'missing') return { kind, n: typeof n === 'number' && n > 0 ? n : 1 };
   if (kind === 'spots' && typeof n === 'number') return { kind, n, spots: Array.isArray(about(data).spots) ? (about(data).spots as unknown[]).filter(isSpot).slice(0, 20) : [] };
+  if (kind === 'kept' && typeof n === 'number') {
+    const { over, set, drop } = about(data);
+    if (over === true) return { kind, n, over };
+    if (Array.isArray(set) && set.every(isItem) && Array.isArray(drop) && drop.every(isText)) return { kind, n, set, drop };
+  }
   return undefined;
 }

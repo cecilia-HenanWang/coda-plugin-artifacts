@@ -165,7 +165,7 @@ export const mountChrome: MountChrome = (options) => {
   let side: { width: number; content: (host: HTMLElement) => () => void } | null = null;
   let sideShown: { content: (host: HTMLElement) => () => void; unmount: () => void } | null = null;
   /** 开着的那一层是从哪颗按钮出来的。 */
-  let anchor: { button: HTMLElement; from: 'bar' | 'pop' } | null = null;
+  let anchor: { button: HTMLElement; from: 'bar' | 'pop'; away?: boolean } | null = null;
   let folded: Record<string, string[]> = {};
   let undoUntil = 0;
   let layout: Layout = { wide: isWide(page.clientWidth), dock: 'none', covered: { top: 0, right: 0, bottom: 0, left: 0 } };
@@ -219,7 +219,7 @@ export const mountChrome: MountChrome = (options) => {
         (item.toggleOff ?? item.dismiss)?.();
         return;
       }
-      anchor = { button: from, from: pop.contains(from) ? 'pop' : 'bar' };
+      anchor = { button: from, from: pop.contains(from) ? 'pop' : 'bar', away: item.away };
       apply({ type: 'layer', layer: { tool: item.id } });
       item.press?.();
       render();
@@ -942,6 +942,19 @@ export const mountChrome: MountChrome = (options) => {
       }
       parts.push(row);
     }
+    if (facts.kept) {
+      const row = el(doc, 'div', 'cc-row cc-one cc-forget');
+      const node = button(doc, 'cc-b cc-t');
+      node.textContent = '清掉网页记住的东西';
+      node.setAttribute('data-id', 'forget');
+      node.disabled = facts.kept.busy === true;
+      node.addEventListener('click', () => {
+        apply({ type: 'went', wide: layout.wide }); // 看网页重来的样子，和顶上那句带「撤销」的
+        file.get().kept?.go();
+      });
+      row.append(node);
+      parts.push(row);
+    }
     if (facts.recent.length) {
       parts.push(el(doc, 'h5', 'cc-section', '最近改过的'));
       for (const one of facts.recent) {
@@ -1097,7 +1110,8 @@ export const mountChrome: MountChrome = (options) => {
         // 按钮被重画掉了就按它那一条摆。
         const hostNode = anchor?.from === 'pop' ? pop : bar;
         const from = anchor?.button.isConnected && !anchor.button.hidden ? anchor.button : hostNode;
-        at = placeLayer({ from: rectOf(from), host: rectOf(hostNode), size, view: view(), top: topStrip() });
+        const away = anchor?.from === 'pop' && anchor.away ? selection?.rect() ?? undefined : undefined;
+        at = placeLayer({ from: rectOf(from), host: rectOf(hostNode), size, view: view(), top: topStrip(), away, area: away && open() });
       }
       layer.style.maxHeight = `${Math.round(at.maxHeight)}px`;
       move(layer, at.x, at.y);

@@ -14,13 +14,14 @@ import { isDeepStrictEqual } from 'node:util';
 import { compact, forgetLinks } from './blobs.mjs';
 import { fileDir, readMeta, sha256 } from './files.mjs';
 import { formatOf } from './formats/index.mjs';
-import { CARRIED, WRITTEN, bookOf, compactStateAt, forgetHistory, groupVersions, readHistory } from './history.mjs';
+import { CARRIED, WRITTEN, bookOf, compactStateAt, forgetHistory, groupVersions, readHistory, stateAt } from './history.mjs';
 import { reachedAgent } from './items.mjs';
 import { append } from './jsonl.mjs';
 import { parseJson } from './json.mjs';
+import { KEPT_FILE, copyKept, isGood, readKept } from './kept.mjs';
 import { buildLedger, checkLedger } from './ledger.mjs';
 import { stable } from './stable.mjs';
-import { swapIn } from './turns.mjs';
+import { swapIn, turnOf, writeIn } from './turns.mjs';
 
 const LEDGER = 'comments.json';
 const LOG = 'ops.jsonl';
@@ -204,6 +205,32 @@ export async function findPredecessor(state, meta, text) {
   return { from: one.id, marks: one.marks, gone, auto: auto && settled(mine), threads: one.ledger?.threads.length ?? 0, versions: groupVersions(one.history).length };
 }
 
+/**
+ * 没有上一份可接时，网页记住的东西另找：人只拨了拨、没留批注也没有自己版本的，上面那一趟不认。
+ * 只认目录没了的、记着的是好的、记录里最后的样子和这里一字不差的，几份都行时用最近记的那一份；这里自己记过的不找。
+ * 不一样的不抄：没合并就归档的，把给另一版网页记的套到这一版上会错。
+ */
+export async function findKept(state, meta, text) {
+  const format = formatOf(meta.path);
+  if (!format.keeps || await timeOf(state, meta.id) !== null) return null;
+  const near = await each(await siblings(state, meta), async (one) => ({ one, at: await timeOf(state, one.id) }));
+  for (const { one } of near.filter(({ at }) => at !== null).sort((a, b) => b.at - a.at)) {
+    const gone = await stat(one.checkout).then(() => false, (error) => error.code === 'ENOENT');
+    if (!gone || !(await readKept(fileDir(state, one.id)).then(isGood, () => false))) continue;
+    const history = await readHistory(state, one.id, format).catch(() => null);
+    const last = history && history.head > 0 ? await stateAt(state, one.id, history.head, history).catch(() => null) : null;
+    if (last && format.serialize(last) === text) return one.id;
+  }
+  return null;
+}
+const timeOf = (state, id) => stat(join(fileDir(state, id), KEPT_FILE)).then(({ mtimeMs }) => mtimeMs, () => null);
+
+/** 把 `from` 记住的抄给 `id`。调用方在 `from` 的队里叫（同 carryFrom）。 */
+export function carryKept(state, id, from) {
+  const mine = fileDir(state, id);
+  return writeIn(mine, turnOf(mine), () => copyKept({ from: fileDir(state, from), mine, into: mine }));
+}
+
 /** 版本记录里的都写回了文件：换了记录就不再补写，没写回的会停在版本列表里。 */
 const settled = ({ history }) => history.written === null || history.head <= history.written.v;
 
@@ -293,6 +320,7 @@ export async function carryFrom(state, meta, { from, marks, gone, placed = false
       const logs = await Promise.all([target, ...(gone ? [source] : [])].map((dir) => readFile(join(dir, DELIVERIES), 'utf8').catch(absent)));
       const rows = new Set(logs.flatMap((one) => (one ?? '').split('\n').slice(0, -1)).filter((one) => one !== '' && one !== '#'));
       if (rows.size > 0) await did('deliveries', () => writeFile(join(ready, DELIVERIES), `${byTime([...rows]).join('\n')}\n`));
+      await did('kept', () => copyKept({ from: source, mine: target, into: ready }));
       const empty = !hasOwn(mine) && (await readdir(target)).every((name) => NOTHING.has(name));
       const aside = empty ? join(root, 'nothing') : join(state, REPLACED_DIR, `${id}-${at.replaceAll(/[-:.]/g, '')}`);
       if (!empty) await did('aside', () => mkdir(join(state, REPLACED_DIR), { recursive: true }));

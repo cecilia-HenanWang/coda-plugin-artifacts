@@ -87,6 +87,7 @@ export const QUICK_STEPS = {
       'three', // 断线时说的那句不丢，连上再交
       'files-held', // 上次卡住的先不跑，点「仍要运行」才跑
       'files-phone', // 看手机版
+      'remember', // 网页自己记住的东西，关掉重开还在
     ],
     ios: [
       'open', // 打开网页，真的跑起来

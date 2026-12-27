@@ -7,7 +7,7 @@ import { link, lstat, open, readdir, readFile, realpath, rm, stat, writeFile } f
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { BufferError } from './errors.mjs';
 import { asideOf, reasonsOf, setAside } from './file-groups.mjs';
-import { fileDir, fileIdOf, inside, tempPathOf } from './files.mjs';
+import { fileAt, fileDir, fileIdOf, inside, tempPathOf } from './files.mjs';
 import { listFiles } from './find-files.mjs';
 import { allFormats, formatFor, formatNamed } from './formats/index.mjs';
 import { folded, planName, stemOf } from './names.mjs';
@@ -156,6 +156,12 @@ export function createHome({ state, list = listFiles, now = () => performance.no
     return { words: [whole], whole };
   }
 
+  /** 打的正好是一个在的、打得开的文件：它的路径，不然 null。列不列它不管（不列的目录里的、首页不列的格式都算）。 */
+  async function exactOf(checkout, text) {
+    const path = await fileAt(checkout, text).catch(() => null); // 不在、是文件夹、在外面、写得不像路径
+    return path && formatFor(path) ? path : null;
+  }
+
   async function search(checkout, { query, format }) {
     const { files, more } = await all(checkout);
     const { words, whole } = await wantedOf(checkout, query);
@@ -167,7 +173,8 @@ export function createHome({ state, list = listFiles, now = () => performance.no
       // 打的正好是它的路径，排第一；收起来的在后；标题或文件名里就全有的在前；其余照时间。
       .map((hit) => ({ ...hit, rank: folded(hit.file.path) === whole ? -1 : (hit.file.aside ? 2 : 0) + (has(hit.title ?? '') || has(basename(hit.file.path)) ? 0 : 1) }))
       .sort((a, b) => a.rank - b.rank);
-    return { files: hits.slice(0, SHOWN).map(({ file, title }) => rowOf(file, title)), total: hits.length, ...more };
+    const exact = await exactOf(checkout, query.trim());
+    return { files: hits.slice(0, SHOWN).map(({ file, title }) => rowOf(file, title)), total: hits.length, ...(exact && !hits.some(({ file }) => folded(file.path) === folded(exact)) && { exact }), ...more };
   }
 
   async function groups(checkout) {

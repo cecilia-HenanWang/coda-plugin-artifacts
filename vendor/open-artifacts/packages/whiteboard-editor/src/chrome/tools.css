@@ -38,3 +38,14 @@
 .cc-touch .wb-tools-button { min-width: 44px; height: 44px; }
 .cc-touch .wb-tools-line { min-height: 44px; }
 .cc-touch .wb-tools-cell { width: 44px; height: 44px; }
+
+/* 画风：七张小图。 */
+.wb-looks { display: grid; grid-template-columns: repeat(4, 76px); gap: 4px; padding: 2px; }
+.wb-looks button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 2px 3px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 12px; line-height: 16px; cursor: pointer; }
+@media (hover: hover) { .wb-looks button:hover { background: color-mix(in srgb, currentColor 7%, transparent); } }
+.wb-looks button[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--color-chrome-accent, #0a7aff); }
+.wb-looks-shot { display: flex; width: 68px; height: 42px; align-items: center; justify-content: center; overflow: hidden; border-radius: 6px; background: color-mix(in srgb, currentColor 6%, transparent); }
+.wb-looks-shot img { max-width: 100%; max-height: 100%; }
+.cc-touch .wb-looks { grid-template-columns: repeat(4, 72px); gap: 2px; }
+.cc-touch .wb-looks button { font-size: 13px; line-height: 18px; }
+.cc-touch .wb-looks-shot { width: 64px; }

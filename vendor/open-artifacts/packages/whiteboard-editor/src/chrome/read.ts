@@ -6,6 +6,7 @@
 import { isApplePlatform, wheelZooms } from '@openartifactsai/editor-kit';
 import type { Watched } from '@openartifactsai/editor-kit/chrome';
 import { isElementLocked, type ElementId } from '@openartifactsai/whiteboard-core';
+import { restylable } from '../export/drawn-svg.ts';
 import { boardComments } from '../collab/comments.ts';
 import { linksInText, isRichTextItem, profileOf } from '../elements/mark-across.ts';
 import { useInteraction } from '../selection/store.ts';
@@ -52,6 +53,7 @@ export function readFacts(touch: boolean): Facts {
     busy: busyNow(),
     layered: one !== undefined && !isElementLocked(one) && layeredDrawing(one) !== undefined,
     layer: layer === undefined ? null : layerActionRefusals(layer),
+    styled: one !== undefined && !isElementLocked(one) && restylable(one),
     tool: { tool, ...(tool === 'shape' ? { kind: shapeKind } : {}), ink, width: penWidth, erasing },
     get links() {
       links ??= one === undefined ? [] : [...new Set(selectionLinks([one]))].map((href) => {

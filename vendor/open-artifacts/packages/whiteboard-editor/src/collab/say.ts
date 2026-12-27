@@ -12,6 +12,7 @@ import type { Point } from '../lib/camera.ts';
 import { isComposingKey } from '@openartifactsai/ui/keys';
 import { isTypingTarget } from '../services/keyboard.ts';
 import { useCamera } from '../state/camera.ts';
+import { pickedLayerPart } from './layer-spot.ts';
 import { partDraft, type PickedWords } from './say-words.ts';
 import { lookingBack } from '../state/looking-back.ts';
 import { shownMeasures } from '../state/measures.ts';
@@ -24,7 +25,7 @@ import { boardComments, toggleCommentList, useComments } from './comments.ts';
 export type SayTarget =
   /** One element or several (ids the board does not have are left out). */
   | { kind: 'elements'; ids: readonly string[] }
-  /** A few words of an element's text or a table cell, or (`words` null) that whole cell. */
+  /** A few words of an element's text or a table cell, or (`words` null) that whole cell or a drawing's layer. */
   | { kind: 'part'; id: string; part: string; words: PickedWords | null }
   /** A stretch of the board (board units). */
   | { kind: 'area'; rect: Box }
@@ -98,7 +99,8 @@ export function startSayKeys(): () => void {
     if (!boardComments.canComment() || lookingBack()) return;
     event.preventDefault();
     const ids = [...picked];
-    void sayAbout(ids.length > 0 ? { kind: 'elements', ids } : { kind: 'board' });
+    const layer = pickedLayerPart();
+    void sayAbout(layer ? { kind: 'part', ...layer, words: null } : ids.length > 0 ? { kind: 'elements', ids } : { kind: 'board' });
   };
   window.addEventListener('keydown', onKey);
   return () => window.removeEventListener('keydown', onKey);

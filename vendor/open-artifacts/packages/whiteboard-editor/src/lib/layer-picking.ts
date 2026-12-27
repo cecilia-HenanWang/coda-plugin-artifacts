@@ -1,21 +1,12 @@
 // 已修改（Coda Artifacts）：将白板编辑器文案改为中文。见 vendor/open-artifacts/CHANGES.md。
 /**
  * Pure parts of picking a drawing's layers (see `services/drawing-layers.ts`):
- * which drawings have pickable layers, where a board point falls in a
- * drawing, where a layer's frame goes, when an edit must wait, and what is
- * said and shown.
+ * where a board point falls in a drawing, where a layer's frame goes, when an
+ * edit must wait, and what is said and shown.
  */
 
-import { DRAWING_STYLES, drawingPlacement, type ImageCrop, type LayerBox } from '@openartifactsai/whiteboard-core';
+import { drawingPlacement, type ImageCrop, type LayerBox } from '@openartifactsai/whiteboard-core';
 import type { SyncStatus } from '../state/board.ts';
-
-/** The drawing styles whose drawings offer their layers (all but `plain`). */
-const LAYERED_STYLES: ReadonlySet<string> = new Set(DRAWING_STYLES.filter((style) => style !== 'plain'));
-
-/** True when a drawing in `style` offers its layers. */
-export function isLayeredStyle(style: string | undefined): boolean {
-  return style !== undefined && LAYERED_STYLES.has(style);
-}
 
 /** A press within this long after picking ended on the same drawing does not pick again. */
 export const LAYER_REENTRY_GRACE_MS = 700;

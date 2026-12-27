@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
-import fsPromises, { mkdir, readFile, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import fsPromises, { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
@@ -95,6 +96,29 @@ test('打的正好是一个文件的路径：它排第一，别的再新、标�
     assert.equal(await first(query), path, query);
   }
   assert.equal(await first('README'), 'many/59/README.md', '不带扩展名不是路径');
+});
+
+test('打的正好是一个在的、打得开、这次没搜到的文件：另给 exact；在结果里的、不在的、打不开的、在外面的都没有', async (t) => {
+  const { ask, workspace, put: add } = await start();
+  const root = await mkdtemp(join(tmpdir(), 'ca-outside-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, '外面.md'), 'x\n');
+  await symlink(join(root, '外面.md'), join(workspace, '出去.md'));
+  await symlink(join(workspace, 'node_modules/a/说明.md'), join(workspace, '链接.md'));
+  for (const path of ['跳.tune.md', 'node_modules/a/说明.md', 'b.txt', '有.tune.md', '有.tune', 'deep/有.tune', 'x.tune/里面.md']) await add(path);
+  const answer = async (query, more) => {
+    const { body } = await ask('/files', { query, ...more });
+    return [body.exact ?? null, body.files.map(({ path }) => path)];
+  };
+  assert.deepEqual(await answer('跳.tune'), [null, ['跳.tune.md']], '没有这个参数文件，只给文档');
+  assert.deepEqual(await answer('有.tune'), ['有.tune', ['有.tune.md']]);
+  assert.deepEqual(await answer(' ./有.tune '), ['有.tune', ['有.tune.md']]);
+  assert.deepEqual(await answer(join(workspace, 'deep/有.tune')), ['deep/有.tune', []]);
+  assert.deepEqual(await answer('node_modules/a/说明.md'), ['node_modules/a/说明.md', []], '不列的目录里的');
+  assert.deepEqual(await answer('链接.md'), ['node_modules/a/说明.md', []], '链接给真的那个');
+  assert.deepEqual(await answer('有.tune.md'), [null, ['有.tune.md']], '在结果里');
+  assert.deepEqual(await answer('有.tune.md', { format: 'board' }), ['有.tune.md', []], '只看白板时没列它');
+  for (const query of ['没有.md', 'b.txt', '出去.md', 'x.tune', join(root, '外面.md'), '../外面.md', '.md', '有 tune', '\0.md']) assert.equal((await answer(query))[0], null, query);
 });
 
 test('每种先给 50 个，个数是真的；搜索搜得到全部，标题和路径都搜，收起来的在最后；绝对路径按里面的搜', async () => {

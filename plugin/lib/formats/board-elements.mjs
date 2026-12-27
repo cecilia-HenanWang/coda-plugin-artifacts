@@ -2,7 +2,7 @@
 // 以及图片摘要（工具不把 data URL 原样交给 agent，换成 { mime, bytes, sha256 }，原图按需经流 image 取）。
 // 白板的格式适配器（board.mjs）和 board@1 的工具（tools.mjs）从这里取；通用的代码路径不直接用它，经适配器。
 import { createHash } from 'node:crypto';
-import { cellName, commentAnchorMembers, normalizeElement, normalizeImageSource, partCell, partText } from '../oa/board-core.mjs';
+import { cellName, commentAnchorMembers, drawingLayerName, normalizeElement, normalizeImageSource, onlyLayer, partCell, partLayer, partText } from '../oa/board-core.mjs';
 import { isAnchor, saidBefore } from '../text/anchor.mjs';
 import { placeOf } from '../text/drift.mjs';
 import { oneLine } from '../text.mjs';
@@ -56,7 +56,7 @@ export const NAMED_ELEMENTS = 10;
 export const anchorMembers = (thread) => (typeof thread.anchor === 'string' ? commentAnchorMembers(thread.anchor, thread.location) : null);
 
 /**
- * 指着元素里几个字、表格一格的线程（location.part，只说字时另有 location.text）：回答 { id, part, anchor }；别的线程回答 null。
+ * 指着元素里几个字、表格一格、插图一层的线程（location.part，只说字时另有 location.text）：回答 { id, part, anchor }；别的线程回答 null。
  */
 export function partOf(location) {
   const { part, ids, text } = location ?? {};
@@ -64,9 +64,19 @@ export function partOf(location) {
   return { id: ids[0], part, anchor: isAnchor(text) ? text : null };
 }
 
+// 指着插图里一层的：说哪一层；藏着、找不到了照实说（按编号认，重名的不认）。
+function layerWhere(name, part, element, thing) {
+  const found = onlyLayer(element, name);
+  const called = `「${oneLine(drawingLayerName(name) || name, 40)}」`;
+  if (!found) return `${thing}；原来说的那一层（${called}，${oneLine(part, 80)}）找不到了`;
+  return `${thing} 的${called}这一层（${oneLine(part, 80)}）${found.layer.hidden ? '，这一层现在藏着' : ''}`;
+}
+
 // 指着字、指着格子的：说哪几个字、哪一格（行列名和读得到的路径），现在是什么；改过、删掉了照实说。回答 null：元素不在了，按元素说。
 function partWhere({ id, part, anchor }, element) {
   if (!element) return null;
+  const layer = partLayer(part);
+  if (layer !== null) return layerWhere(layer, part, element, `元素 ${describeElement(id, element)}`);
   const cell = partCell(part);
   const words = partText(element, part);
   const said = anchor && oneLine(anchor.said ?? anchor.quote, 60);

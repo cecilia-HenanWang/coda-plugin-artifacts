@@ -168,7 +168,7 @@ flowchart TB
 | | 5. 部件叫什么、能怎么改 | ◐ `describeAnchor`、`anchorSummary`、`isLocked`、`refusesProposal` |
 | **画面插头** | 1. 怎么画 | ✓ |
 | | 2. 位置图，两个方向 | ◐ 各画面里有，没有统一的样子 |
-| | 3. 视角：现在在哪、能不能过去 | ◐ `viewForAgent` 只有一行话 |
+| | 3. 视角：现在在哪、能不能过去 | ◐ `focusForAgent`、`sightForAgent` |
 
 共用的只有一份，不认识介质：地址怎么写怎么比、三张图怎么接、把握怎么取、依据怎么核对、记录、草稿归谁、焦点、谁接着。
 

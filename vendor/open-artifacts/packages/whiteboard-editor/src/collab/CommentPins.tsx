@@ -15,7 +15,7 @@ import { useCallback, useMemo } from 'react';
 import type { CommentThread } from '@openartifactsai/runtime';
 import { elementBounds } from '@openartifactsai/whiteboard-core';
 import { CommentPins as SharedPins, type AgentBadge } from '@openartifactsai/editor-kit/react';
-import type { Box, Camera, PinPlace } from '@openartifactsai/editor-kit';
+import { toWorldPoint, type Box, type Camera, type PinPlace } from '@openartifactsai/editor-kit';
 import { panBy } from '../lib/camera.ts';
 import { setCamera } from '../services/viewport.ts';
 import { useAgent } from '../services/agent.ts';
@@ -27,7 +27,7 @@ import { useLookingBack } from '../state/looking-back.ts';
 import { useMeasures } from '../state/measures.ts';
 import { useTuning } from './proposal-panel.ts';
 import { textOnBoard } from './pin-room.ts';
-import { anchorAtBoard, anchorPlace, boardComments, isCommentDraft, useComments, type BoardAnchor } from './comments.ts';
+import { anchorAtBoard, anchorPlace, boardComments, isCommentDraft, moveThread, useComments, type BoardAnchor } from './comments.ts';
 import { spotKey, useRowSpots } from './row-spots.ts';
 
 /** A card brought up from the foot covers what it is about: the board moves up by that much. */
@@ -121,11 +121,12 @@ export function CommentPins() {
     [drawn, measures, board.zoom],
   );
   // A dragged pin lands on the element under its tip, at that point.
+  const drop = useCallback((id: string, screen: { x: number; y: number }) => void moveThread(id, toWorldPoint(camera, screen)), [camera]);
 
   if (previewing) return null;
   return (
     <div data-wb-chrome="" className="contents">
-      <SharedPins<BoardAnchor> comments={boardComments} camera={camera} viewport={viewport} insets={insets} place={place} highlight={highlight} drawnArea={drawnArea} anchorAt={anchorAtBoard} agent={agent} aside={tuning || hidden} lift={liftCards} obstacles={pinObstacles} settled={revealed} />
+      <SharedPins<BoardAnchor> comments={boardComments} camera={camera} viewport={viewport} insets={insets} place={place} highlight={highlight} drawnArea={drawnArea} anchorAt={anchorAtBoard} onMove={drop} agent={agent} aside={tuning || hidden} lift={liftCards} obstacles={pinObstacles} settled={revealed} />
     </div>
   );
 }

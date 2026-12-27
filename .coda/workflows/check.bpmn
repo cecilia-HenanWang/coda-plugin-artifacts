@@ -25,7 +25,11 @@
     <startEvent id="start" />
     <sequenceFlow id="to-unit" sourceRef="start" targetRef="unit" />
     <scriptTask id="unit" name="单元测试" scriptFormat="bash" coda:timeout="15">
-      <script>node --test --test-timeout=180000 --test-force-exit 'test/*.test.mjs'</script>
+      <!-- 用自己的临时目录，跑完清掉：系统那个积了上万项以后，建一个小目录都慢，最慢的几条会超时。 -->
+      <script>set -e
+export TMPDIR="$(mktemp -d)"
+trap 'rm -rf "$TMPDIR"' EXIT
+node --test --test-timeout=180000 --test-force-exit 'test/*.test.mjs'</script>
     </scriptTask>
     <sequenceFlow id="to-plugin" sourceRef="unit" targetRef="plugin" />
     <scriptTask id="plugin" name="插件检查" scriptFormat="bash" coda:timeout="5">
