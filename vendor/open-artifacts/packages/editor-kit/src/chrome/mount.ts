@@ -1098,7 +1098,7 @@ export const mountChrome: MountChrome = (options) => {
         const hostNode = anchor?.from === 'pop' ? pop : bar;
         const from = anchor?.button.isConnected && !anchor.button.hidden ? anchor.button : hostNode;
         const away = anchor?.from === 'pop' && anchor.away ? selection?.rect() ?? undefined : undefined;
-        at = placeLayer({ from: rectOf(from), host: rectOf(hostNode), size, view: view(), top: topStrip(), away });
+        at = placeLayer({ from: rectOf(from), host: rectOf(hostNode), size, view: view(), top: topStrip(), away, area: away && open() });
       }
       layer.style.maxHeight = `${Math.round(at.maxHeight)}px`;
       move(layer, at.x, at.y);

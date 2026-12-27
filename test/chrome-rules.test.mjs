@@ -557,3 +557,97 @@ test('贴着某样东西的那一条开的下拉往离开它的一边开；那�
   const tall = { width: 312, height: 900 };
   assert.deepEqual(placeLayer({ from, host, size: tall, view, top: 44, away: picture }), placeLayer({ from, host, size: tall, view, top: 44 }));
 });
+
+// ---- 要看着某样东西变的那一层：能不盖它就不盖 ----
+const hits = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const inside = (r, area) => r.x >= area.x && r.y >= area.y && r.x + r.w <= area.x + area.w && r.y + r.h <= area.y + area.h;
+const between = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+/** 一页：顶上那一排和底边那一条之间是能放的范围；选中条照外框的摆法贴着图。 */
+const pageWith = ({ width, height, picture, touch = false }) => {
+  const top = touch ? 48 : 44;
+  const area = { x: EDGE, y: top, w: width - 2 * EDGE, h: height - top - (touch ? 64 : 56) };
+  const at = placeClear(picture, { width: Math.min(360, width - 16), height: touch ? 44 : 40 }, area, false, touch ? 20 : 18, []);
+  if (!at) return null;
+  const host = { x: at.x, y: at.y, w: Math.min(360, width - 16), h: touch ? 44 : 40 };
+  return { view: { width, height }, top, area, host, from: { x: host.x + 44, y: host.y + 4, w: 32, h: 32 }, away: picture };
+};
+/** 不盖图的几处，照先后：条的上面、图的下面、（宽屏）图的右边、左边。 */
+const spotsFor = ({ view, area, host, from, away }, size) => {
+  const { width: w, height: h } = size;
+  const right = area.x + area.w, bottom = area.y + area.h;
+  const x = between(from.x + from.w / 2 - w / 2, area.x, Math.max(area.x, right - w));
+  const ys = [between(away.y, area.y, Math.max(area.y, bottom - h)), host.y + host.h + 6, host.y - 6 - h];
+  const beside = (name, sx) => ys.map((y) => ({ name, x: sx, y }));
+  return [
+    { name: '条的上面', x, y: host.y - 6 - h },
+    { name: '图的下面', x, y: Math.max(area.y, away.y + away.h + 6, host.y + host.h + 6) },
+    ...(view.width >= WIDE ? [...beside('图的右边', Math.max(area.x, away.x + away.w + 6)), ...beside('图的左边', Math.min(right - w, away.x - 6 - w))] : []),
+  ].filter((spot) => { const r = { x: spot.x, y: spot.y, w, h }; return inside(r, area) && !hits(r, away) && !hits(r, host); });
+};
+const placedIn = (page, size) => {
+  const at = placeLayer({ from: page.from, host: page.host, size, view: page.view, top: page.top, away: page.away, area: page.area });
+  return { ...at, rect: { x: at.x, y: at.y, w: size.width, h: Math.min(size.height, at.maxHeight) } };
+};
+/** 有地方躲就躲开：整层露着、在能放的范围里、不盖图也不盖条，而且是先后里头一处。 */
+const staysClear = (page, size, label) => {
+  const [first] = spotsFor(page, size);
+  assert.ok(first, `${label}：这一例本来就该有地方`);
+  const { rect, maxHeight } = placedIn(page, size);
+  assert.ok(maxHeight >= size.height, `${label}：整层露着（给 ${maxHeight}，要 ${size.height}）`);
+  assert.ok(!hits(rect, page.away), `${label}：不盖图 ${JSON.stringify(rect)}`);
+  assert.ok(!hits(rect, page.host), `${label}：不盖条`);
+  assert.ok(inside(rect, page.area), `${label}：不出页、不压顶上和底边 ${JSON.stringify(rect)}`);
+  assert.deepEqual([rect.x, rect.y], [first.x, first.y], `${label}：该摆在${first.name}`);
+  return first.name;
+};
+
+test('要看着图变的那一层：居中、贴顶、贴底、小屏都有地方躲', () => {
+  const size = { width: 320, height: 154 };
+  // 上面差几像素放不下整层（旧的高度）：放到图下面。
+  assert.equal(staysClear(pageWith({ width: 390, height: 844, touch: true, picture: { x: 45, y: 285, w: 300, h: 180 } }), { width: 320, height: 173 }, '图居中'), '图的下面');
+  assert.equal(staysClear(pageWith({ width: 760, height: 800, picture: { x: 230, y: 267, w: 300, h: 180 } }), size, '图居中、宽屏'), '条的上面');
+  // 图贴顶：条在图下面，「条的上面」正好是图。
+  assert.equal(staysClear(pageWith({ width: 390, height: 844, touch: true, picture: { x: 45, y: 52, w: 300, h: 180 } }), size, '图贴顶'), '图的下面');
+  assert.equal(staysClear(pageWith({ width: 390, height: 844, touch: true, picture: { x: 45, y: 590, w: 300, h: 180 } }), size, '图贴底'), '条的上面');
+  assert.equal(staysClear(pageWith({ width: 375, height: 667, touch: true, picture: { x: 45, y: 248, w: 285, h: 171 } }), size, '小屏'), '图的下面');
+  // 窄而高的图占住中间：宽屏放到旁边。
+  assert.equal(staysClear(pageWith({ width: 1100, height: 700, picture: { x: 450, y: 60, w: 200, h: 560 } }), size, '图很高'), '图的右边');
+  assert.equal(staysClear(pageWith({ width: 1100, height: 700, picture: { x: 800, y: 60, w: 280, h: 560 } }), size, '图很高、靠右'), '图的左边');
+});
+
+test('要看着图变的那一层：图铺满了躲不开，压上去，挑压得少的一边', () => {
+  const size = { width: 320, height: 154 };
+  const full = pageWith({ width: 390, height: 844, touch: true, picture: { x: 0, y: 0, w: 390, h: 844 } });
+  assert.equal(spotsFor(full, size).length, 0);
+  const { rect, maxHeight } = placedIn(full, size);
+  assert.ok(maxHeight >= size.height && !hits(rect, full.host));
+  // 条上下都装得下：图只伸到条下面一点，下面压得少。
+  const view = { width: 390, height: 600 };
+  const host = { x: 8, y: 250, w: 360, h: 44 }, from = { x: 60, y: 256, w: 32, h: 32 };
+  const away = { x: 0, y: 0, w: 390, h: 340 };
+  const at = placeLayer({ from, host, size, view, top: 48, away, area: { x: 8, y: 48, w: 374, h: 370 } });
+  assert.equal(at.y, host.y + host.h + 6);
+});
+
+test('要看着图变的那一层：随便摆，只要有一处躲得开就不盖图', () => {
+  const found = new Map();
+  let none = 0;
+  for (let seed = 1; seed <= 20000; seed++) {
+    const next = random(seed);
+    const width = 320 + next(900), height = 480 + next(520), touch = next(2) === 0;
+    const w = 40 + next(width), h = 40 + next(height);
+    const page = pageWith({ width, height, touch, picture: { x: next(width) - w / 2 | 0, y: next(height) - h / 2 | 0, w, h } });
+    if (!page) continue;
+    const size = { width: 200 + next(121), height: 60 + next(300) };
+    if (spotsFor(page, size).length === 0) {
+      none += 1;
+      const at = placedIn(page, size);
+      assert.ok(at.y >= page.top && !hits(at.rect, page.host), `种子 ${seed}：躲不开时不压顶上、不压条`);
+      continue;
+    }
+    const name = staysClear(page, size, `种子 ${seed}`);
+    found.set(name, (found.get(name) ?? 0) + 1);
+  }
+  assert.equal(found.size, 4, `四种地方都摆到过：${[...found]}`);
+  assert.ok(none > 100, `躲不开的也试到了：${none}`);
+});

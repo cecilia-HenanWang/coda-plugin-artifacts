@@ -130,9 +130,10 @@ const overlap = (a: Rect, b: Rect): number =>
 /**
  * 点按钮开的一层落在哪。`from` 是那颗按钮，`host` 是它所在的那一块；不压住左上、右上两块：
  * `host` 在上半页就往下放，在下半页就往上放；放不下就换一边，还不下就限高（里面滚）。
- * 要看着某样东西变的那一层另给 `away`（那样东西）：改成往离开它的一边开；那边放不下、另一边放得下才换过去。
+ * 要看着某样东西变的那一层另给 `away`（那样东西），尽量一点不盖它：见 `clearOf`，`area` 是那时能放的范围。
+ * 哪儿都躲不开才压上去：这一条的上下都装得下整层的挑压得少的，不然照上面的摆。
  */
-export function placeLayer(o: { from: Rect; host: Rect; size: Size; view: Size; top: number; away?: Rect }): { x: number; y: number; maxHeight: number } {
+export function placeLayer(o: { from: Rect; host: Rect; size: Size; view: Size; top: number; away?: Rect; area?: Rect }): { x: number; y: number; maxHeight: number } {
   const { from, host, size, view } = o;
   const x = clamp(from.x + from.w / 2 - size.width / 2, EDGE, Math.max(EDGE, view.width - EDGE - size.width));
   const below = { y: host.y + host.h + 6, room: view.height - (host.y + host.h + 6) - EDGE };
@@ -140,15 +141,42 @@ export function placeLayer(o: { from: Rect; host: Rect; size: Size; view: Size; 
   const upper = host.y + host.h / 2 < view.height / 2;
   let down = upper ? below.room >= size.height || below.room >= above.room : !(above.room >= size.height || above.room >= below.room);
   if (o.away) {
-    // 那样东西在这一条上面，离开它就是往下。两边都放不下时照上面的挑大的一边。
-    const off = o.away.y + o.away.h / 2 < host.y + host.h / 2;
-    const fits = (side: boolean): boolean => (side ? below.room : above.room) >= size.height;
-    if (fits(off)) down = off;
-    else if (fits(!off)) down = !off;
+    const clear = clearOf(from, host, size, view, o.away, o.area ?? { x: EDGE, y: o.top, w: view.width - 2 * EDGE, h: view.height - EDGE - o.top });
+    if (clear) return clear;
+    const hides = (y: number): number => overlap({ x, y, w: size.width, h: size.height }, o.away!);
+    if (below.room >= size.height && above.room >= size.height) {
+      const [under, over] = [hides(below.y), hides(host.y - 6 - size.height)];
+      if (under !== over) down = under < over;
+    }
   }
   if (down) return { x, y: below.y, maxHeight: Math.max(0, below.room) };
   const height = Math.min(size.height, above.room);
   return { x, y: Math.max(o.top, host.y - 6 - height), maxHeight: Math.max(0, above.room) };
+}
+
+/**
+ * 一点不盖 `away` 的地方，挑头一个放得下的：这一条的上面；那样东西的下面；（宽屏）它的右边、左边。
+ * 放得下＝整层在 `area` 里，不压那样东西，也不压开它的这一条。都不行回答 `null`。
+ */
+function clearOf(from: Rect, host: Rect, size: Size, view: Size, away: Rect, area: Rect): { x: number; y: number; maxHeight: number } | null {
+  const { width: w, height: h } = size;
+  const right = area.x + area.w;
+  const bottom = area.y + area.h;
+  const x = clamp(from.x + from.w / 2 - w / 2, area.x, Math.max(area.x, right - w));
+  const spots = [
+    { x, y: host.y - 6 - h },
+    { x, y: Math.max(area.y, away.y + away.h + 6, host.y + host.h + 6) },
+  ];
+  if (isWide(view.width)) {
+    const ys = [clamp(away.y, area.y, Math.max(area.y, bottom - h)), host.y + host.h + 6, host.y - 6 - h];
+    for (const side of [Math.max(area.x, away.x + away.w + 6), Math.min(right - w, away.x - 6 - w)]) for (const y of ys) spots.push({ x: side, y });
+  }
+  const spot = spots.find((s) => {
+    const r = { ...s, w, h };
+    return s.x >= area.x && s.x + w <= right && s.y >= area.y && s.y + h <= bottom && overlap(r, away) === 0 && overlap(r, host) === 0;
+  });
+  // 摆在条上沿以上的，限高到条为止。
+  return spot ? { ...spot, maxHeight: (spot.y + h <= host.y ? host.y : bottom) - spot.y } : null;
 }
 
 /** 在某一点平铺（右键、长按）。 */
