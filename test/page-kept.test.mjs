@@ -309,6 +309,36 @@ test('清掉的时候上一次交的还在路上：回来得晚，说的是旧�
   assert.deepEqual([await env.saved(), now(a.front())], [{ new: '1' }, { new: '1' }]);
 });
 
+test('交的那一趟还在路上，同一项又改了：后写的留着、随后交上，网页手里的不倒回去', async (t) => {
+  const env = await desk(t);
+  const a = open(env);
+  await a.ready();
+  env.rule = (method) => (method === 'POST' ? 40 : null);
+  const posts = () => env.calls.filter(({ method }) => method === 'POST').length;
+  a.front().set('count', '1');
+  a.front().save('1');
+  await waitFor(() => posts() === 1);
+  a.front().set('count', '2');
+  a.front().save('2');
+  await waitFor(async () => (await env.saved()).count === '1');
+  await waitFor(async () => (await env.saved()).count === '2');
+  assert.deepEqual([await env.saved(), now(a.front()), a.front().own, a.front().events], [{ count: '2', own: '2' }, { count: '2' }, '2', []]);
+});
+
+test('第一个框还在载入，别处清掉了：手里那份是旧的，重新起一个，不停在「在起」', async (t) => {
+  const env = await desk(t);
+  const a = open(env);
+  await a.ready();
+  a.front().set('count', '1');
+  await waitFor(async () => (await env.saved()).count === '1');
+  const b = open(env, { load: 80 });
+  await waitFor(() => b.all.length === 1);
+  assert.deepEqual(b.all[0].given, [['count', '1']]);
+  await a.kept.capability.clear();
+  await b.ready();
+  assert.deepEqual([b.at.state().how, b.front().given], ['running', []]);
+});
+
 test('停着的清掉：只清，不放它跑；没清成抛错，什么都没变', async (t) => {
   const env = await desk(t);
   const a = open(env);
@@ -375,15 +405,18 @@ test('存满了：盘上留着上一次放得下的，说一句；降下来以�
 });
 
 test('随机：两个画面乱拨、看旧版本、采纳、清掉、断线、模块重启，最后一样，也和盘上一样；看旧版本时写的一个都没进去', async (t) => {
-  await Promise.all(Array.from({ length: Number(process.env.SEEDS ?? 12) }, (_, at) => at + 1).map(async (seed) => {
+  // 一批 12 份：几百份挤在一个进程里同时起，光是打开就过了等的时限。FROM 是从第几个种子起。
+  const from = Number(process.env.FROM ?? 1);
+  const seeds = Array.from({ length: Number(process.env.SEEDS ?? 12) }, (_, at) => from + at);
+  while (seeds.length > 0) await Promise.all(seeds.splice(0, 12).map(async (seed) => {
     const { int, pick } = random(seed * 7919);
     const env = await desk(t);
     const versions = ['a/1'];
     const both = [open(env, { versions }), open(env, { versions })];
     await Promise.all(both.map((one) => one.ready()));
-    // 那一版和现在一字不差时，回来不换内容，框里最后那一点还没说出来的分不清是哪边写的；是同一份网页，不拦（真的那边是 100 毫秒）。
+    // 那一版和现在一字不差时，回来不换内容，框里最后那一点还没说出来的分不清是哪边写的；是同一份网页，不拦（真的那边是 100 毫秒）。所以先让它说完。
     const home = async (one) => {
-      if (one.at.shown()?.text === one.page.capability.file().text) await sleep(5);
+      if (one.at.shown()?.text === one.page.capability.file().text) { one.front()?.drain?.(); await sleep(1); }
       await one.at.look(null);
     };
     let step = 0;
@@ -408,6 +441,10 @@ test('随机：两个画面乱拨、看旧版本、采纳、清掉、断线、�
       }
       else if (does === 11 && int(3) === 0) await one.kept.capability.clear().catch(() => {});
       else if (does === 12) bad = 1 + int(3);
+      else if (does === 13 && int(3) === 0) {
+        await env.boot();
+        for (const each of both) each.epoch(`e${step + 2}`);
+      }
       else await sleep(int(12));
     }
     bad = 0;
@@ -422,6 +459,18 @@ test('随机：两个画面乱拨、看旧版本、采纳、清掉、断线、�
     let saved;
     await waitFor(async () => (saved = await settled()), '两边和盘上一样', 6000).catch(async () => assert.fail(`种子 ${seed}：盘上 ${JSON.stringify(await env.saved())}，两边 ${JSON.stringify(both.map((one) => one.front() && [now(one.front()), one.front().own]))}`));
     assert.ok(!JSON.stringify(saved).includes('旧'), `种子 ${seed}：${JSON.stringify(saved)}`);
+    // 安静以后各写一样，盘上、两边都要有（全丢光也算「一样」，所以另查）。写的那个框随后因为别处「清掉」被换掉的，照规矩不要，再写；框没换，写的就得在。
+    const wrote = [null, null];
+    const last = () => ['末0', '末1'].map((name) => [name, String(seed)]);
+    await waitFor(async () => {
+      for (const [at, one] of both.entries()) {
+        if (one.front() === wrote[at] || one.all.length !== 1 || one.at.state().behind) continue;
+        wrote[at] = one.front();
+        wrote[at].set(`末${at}`, String(seed));
+      }
+      const got = await env.saved();
+      return last().every(([name, value]) => got[name] === value) && await settled();
+    }, `种子 ${seed}：最后写的都在`);
     for (const one of both) one.close();
   }));
 });

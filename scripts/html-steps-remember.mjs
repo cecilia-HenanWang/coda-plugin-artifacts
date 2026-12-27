@@ -136,6 +136,20 @@ export function steps(h) {
         assert.equal(await run("document.getElementById('ca-notice').hidden"), true);
         await stored(name, '2');
         assert.equal(await inside('boardEmbed.load().count'), 2);
+        // 换到一份文档：那一行、那句提示都是上一份网页的，跟着走。
+        await openName();
+        await click(forget);
+        await until('又说了一声', () => run("!document.getElementById('ca-notice').hidden"));
+        await reads('还没点过'); // 等清掉以后那一页换上来再点：点进正要换掉的那一页，照规矩不算
+        await h.write('记.md', '# 一篇文档\n');
+        await tap(1);
+        await stored(name, '1');
+        await run(`void __rig.go(${JSON.stringify({ session: 'harness-session', args: { path: '记.md' } })})`);
+        await until('换到文档', () => run("/一篇文档/.test(document.querySelector('.ca-chrome .cc-tl')?.textContent ?? '')"), 20_000);
+        assert.equal(await run("document.getElementById('ca-notice').hidden"), true, '上一份网页的「撤销」不留着');
+        await openName();
+        await until('名字那一层开了', () => run("Boolean(document.querySelector('.ca-chrome [data-layer=\"name\"] .cc-head'))"));
+        assert.equal(await run(`Boolean(document.querySelector(${JSON.stringify(forget)}))`), false, '文档没有这一行');
       },
     },
   ];

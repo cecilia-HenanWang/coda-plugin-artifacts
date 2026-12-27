@@ -285,7 +285,7 @@ export function connectPage({
       for (const one of [front, back]) if (one?.frame) one.strayed = true;
       if (off || now === null) return;
       if (back?.frame) drop(back);
-      if (!back && front) void begin();
+      if (!back) void begin();
       draw();
     }
     const unhear = kept?.on((what) => (what === 'renew' ? renew() : align()));
