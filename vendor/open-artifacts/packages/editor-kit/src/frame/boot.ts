@@ -11,6 +11,7 @@
  * - 网页载入完又用 `document.open`、`document.write` 重写自己，这些监听会被浏览器全清掉：当场挂回来。
  * - 交给页面一个私有的口子（MessagePort），在上面报按下、Escape、心跳的回声、点到的网上链接、几个文件没加载到。
  * - `localStorage`、`sessionStorage` 在隔离框里一碰就抛错，换成放在内存里的一份（{@link STORAGE}）：关掉就没了。
+ *   启动时给了记着的（`kept`），`localStorage` 从那儿接着，改了哪几项告诉页面，别处改了的也换进来；存到哪由页面定。
  * - 问到时答出滚到了哪几处；启动时给了几处（`spots`），就滚回去（{@link SPOTS}）。整页重来时用。
  * - `keys` 为真时，没被「进去」以前不让打字、快捷键、粘贴、拖放到网页那里；Escape 总是出来。
  * - 不让网页走掉：`#…` 由浏览器自己滚，网上的链接、别的写法的链接（旁边的文件、`mailto:`）各告诉页面一声，表单不动。
@@ -39,6 +40,10 @@ export interface BootGift {
   keys: boolean;
   /** 一开始滚到哪几处。 */
   spots?: Spot[];
+  /** `localStorage` 里一开始就有的，[名字, 值]。给了（空的也算）才把改动往外说；不给的只在内存里。 */
+  kept?: [string, string][];
+  /** 往外说的，名字和值合计最多几个字；超了只说一声超了，网页里照常用。 */
+  room?: number;
 }
 
 /** 滚到了哪：哪一层（从最近的有 `id` 的一层或 `<html>` 往下，第几个孩子；空的是整个网页）、横竖多少。 */
@@ -78,16 +83,22 @@ base();addEventListener('load',base);matchMedia('(prefers-color-scheme: dark)').
 
 /**
  * 网页的存储：真的那两个用不了时，放在内存里顶替，用法照常（方法、`length`、点属性、`in`、`delete`、`Object.keys`），满 5 MB 照浏览器抛错。
- * 不留到下一次打开，也不告诉外面。`Storage.prototype` 上的几个方法一起换掉：有的网页绕过对象直接调它们。
+ * `Storage.prototype` 上的几个方法一起换掉：有的网页绕过对象直接调它们。
+ *
+ * 启动时给了 `kept` 的，`localStorage` 改了哪几项经口子往外说（`kept`）：头一次马上，之后隔 100 毫秒，免得一帧写一次的网页把口子说满；答话、换内容以前先说完（`drain`）。
+ * 别处改了的经 `absorb` 换进来，照浏览器的规矩发 `storage`。两边同时改同一项，框里的算数：还没说出去的（`dirty`）、说了对面还没收到的（`since` 大过对面的 `seen`）都不盖，
+ * 对面随后收到框里的那一句，就一样了。
  */
 const STORAGE = `(function(){
 try{if(localStorage&&sessionStorage)return;}catch(e){}
 var kept=new WeakMap(),proto=Storage.prototype,FULL=5*1024*1024;
 function of(box){var own=kept.get(box);if(!own)throw new TypeError('Illegal invocation');return own;}
-function put(own,name,value){name=String(name);value=String(value);var size=own.size+value.length-(own.map.has(name)?own.map.get(name).length:-name.length);if(size>FULL)throw new DOMException('The quota has been exceeded.','QuotaExceededError');own.size=size;own.map.set(name,value);}
-function lose(own,name){name=String(name);if(own.map.has(name)){own.size-=name.length+own.map.get(name).length;own.map.delete(name);}}
+function fill(own,name,value){own.size+=value.length-(own.map.has(name)?own.map.get(name).length:-name.length);own.map.set(name,value);}
+function put(own,name,value){name=String(name);value=String(value);if(own.map.get(name)===value)return;if(own.size+value.length-(own.map.has(name)?own.map.get(name).length:-name.length)>FULL)throw new DOMException('The quota has been exceeded.','QuotaExceededError');fill(own,name,value);if(own.note)own.note([name]);}
+function take(own,name){own.size-=name.length+own.map.get(name).length;own.map.delete(name);}
+function lose(own,name){name=String(name);if(!own.map.has(name))return;take(own,name);if(own.note)own.note([name]);}
 var ways={getItem:function(name){var map=of(this).map;name=String(name);return map.has(name)?map.get(name):null;},setItem:function(name,value){put(of(this),name,value);},removeItem:function(name){lose(of(this),name);},
-clear:function(){var own=of(this);own.map.clear();own.size=0;},key:function(at){var names=Array.from(of(this).map.keys());at=at>>>0;return at<names.length?names[at]:null;}};
+clear:function(){var own=of(this),names=Array.from(own.map.keys());own.map.clear();own.size=0;if(own.note&&names.length)own.note(names);},key:function(at){var names=Array.from(of(this).map.keys());at=at>>>0;return at<names.length?names[at]:null;}};
 Object.keys(ways).forEach(function(name){Object.defineProperty(proto,name,{value:ways[name],writable:true,enumerable:true,configurable:true});});
 Object.defineProperty(proto,'length',{get:function(){return of(this).map.size;},enumerable:true,configurable:true});
 ['localStorage','sessionStorage'].forEach(function(which){
@@ -99,7 +110,18 @@ deleteProperty:function(to,name){if(typeof name==='string')lose(own,name);else R
 ownKeys:function(to){return Array.from(own.map.keys()).concat(Object.getOwnPropertySymbols(to));},
 getOwnPropertyDescriptor:function(to,name){return own.map.has(name)?{value:own.map.get(name),writable:true,enumerable:true,configurable:true}:Reflect.getOwnPropertyDescriptor(to,name);},
 defineProperty:function(to,name,what){if(typeof name!=='string')return Reflect.defineProperty(to,name,what);put(own,name,what.value);return true;}});
-kept.set(box,own);Object.defineProperty(window,which,{get:function(){return box;},enumerable:true,configurable:true});});
+kept.set(box,own);if(which==='localStorage'&&isList(given.kept))keepUp(own,box);Object.defineProperty(window,which,{get:function(){return box;},enumerable:true,configurable:true});});
+function keepUp(own,box){
+var room=given.room>0?given.room:0,dirty=new Map(),since=new Map(),count=0,over=false,spoke=-1e9,waiting=false,Told=typeof StorageEvent==='function'?StorageEvent:null;
+for(var i=0;i<given.kept.length;i++){var one=given.kept[i];if(isList(one)&&typeof one[0]==='string'&&typeof one[1]==='string')fill(own,one[0],one[1]);}
+own.note=function(names){for(var i=0;i<names.length;i++){dirty.set(names[i],true);since.set(names[i],count+1);}if(waiting)return;var rest=100-(now()-spoke);if(rest<=0)return drain();waiting=true;later(function(){waiting=false;drain();},rest);};
+drain=function(){if(!dirty.size)return;spoke=now();if(own.size>room){if(!over){over=true;tell({kind:'kept',n:++count,over:true});}return;}over=false;var set=[],drop=[];dirty.forEach(function(_,name){since.set(name,count+1);if(own.map.has(name))set[set.length]=[name,own.map.get(name)];else drop[drop.length]=name;});dirty.clear();tell({kind:'kept',n:++count,set:set,drop:drop});};
+absorb=function(said,seen){if(!said||!isList(said.set)||!isList(said.drop))return;var done=[],i,name,was;function mine(name){return dirty.has(name)||since.get(name)>seen;}
+for(i=0;i<said.drop.length;i++){name=said.drop[i];if(mine(name)||!own.map.has(name))continue;done[done.length]=[name,own.map.get(name),null];take(own,name);}
+for(i=0;i<said.set.length;i++){name=said.set[i][0];was=own.map.has(name)?own.map.get(name):null;if(mine(name)||was===said.set[i][1])continue;done[done.length]=[name,was,said.set[i][1]];fill(own,name,said.set[i][1]);}
+if(!own.map.size&&done.length>1)done=[[null,null,null]];
+for(i=0;Told&&i<done.length;i++){var event=new Told('storage',{key:done[i][0],oldValue:done[i][1],newValue:done[i][2],url:location.href});Object.defineProperty(event,'storageArea',{value:box});apply(fire,window,[event]);}};
+}
 })();`;
 
 /** 滚到哪了。`spots()` 只问滚过的几层；`back(几处)` 滚回去：脚本画的内容可能晚到，几秒里一直试到位，人一动手、或框里的手要滚到别处去（`stay()`）就不再管。 */
@@ -119,10 +141,12 @@ ${hand ? 'var hear=function(){},lost=hear;' : ''}var given=${gift ? JSON.stringi
 if(typeof given!=='object'||!given)given={};
 var apply=Reflect.apply,read=Object.getOwnPropertyDescriptor(MessageEvent.prototype,'data').get,bare=Object.setPrototypeOf,own=Object.keys,isList=Array.isArray,later=setTimeout,send=MessagePort.prototype.postMessage,now=performance.now.bind(performance),channel=new MessageChannel(),port=channel.port1;
 function tell(message){try{apply(send,port,[message]);}catch(e){}}
+var drain=function(){},absorb=drain;
 var keys=given.keys===true,entered=!keys,hold=Event.prototype.preventDefault,halt=Event.prototype.stopImmediatePropagation;
 // 这里头不能叫到网页的代码，也不能改页面：回调一完浏览器先跑微任务，那时 window.event 还是口子的事件。心跳、进出当场办，别的都等出去了再说。
 port.onmessage=function(event){var data=apply(read,event,[]);if(!data)return;bare(data,null);if(data.ping>=0)tell({kind:'echo',n:data.ping});else if(typeof data.enter==='boolean')entered=!keys||data.enter;else later(function(){told(data);},0);};
-function told(data){if(typeof data.ping==='number'){if(here())tell({kind:'echo',n:data.ping});}else if(typeof data.spots==='number'){var seen=[];try{seen=spots();}catch(e){}tell({kind:'spots',n:data.spots,spots:seen});}${hand ? "else if('inside' in data)hear(plain(data.inside));" : ''}}${hand ? "\nfunction plain(one){if(typeof one==='object'&&one){if(!isList(one))bare(one,null);var names=own(one);for(var i=0;i<names.length;i++)plain(one[names[i]]);}return one;}" : ''}
+function told(data){if(typeof data.ping==='number'){if(here())tell({kind:'echo',n:data.ping});}else if(typeof data.spots==='number'){drain();var seen=[];try{seen=spots();}catch(e){}tell({kind:'spots',n:data.spots,spots:seen});}else if('kept' in data)absorb(plain(data.kept),data.seen);${hand ? "else if('inside' in data){drain();hear(plain(data.inside));}" : ''}}
+function plain(one){if(typeof one==='object'&&one){if(!isList(one))bare(one,null);var names=own(one);for(var i=0;i<names.length;i++)plain(one[names[i]]);}return one;}
 parent.postMessage({boardEmbed:'port',n:given.n},'*',[channel.port2]);
 // 挂在页面上的都经 on 记一份：网页载入完又 document.open、document.write 会把它们全清掉，清了就当场挂回来，赶在新写进来的脚本之前。
 var listen=addEventListener,hung=[];function on(type,hear,capture){hung.push([type,hear,capture]);apply(listen,window,[type,hear,capture]);}
