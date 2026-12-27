@@ -1,0 +1,28 @@
+// 「清掉网页记住的东西」：左上名字那一层里的一行，记着东西时才有（docs/module-api.md 第 20 节）。
+// 点了当场清、整页重来，顶上的提示说一声，带「撤销」：整份写回去、再重来一次，只管到这一页关掉或又清一次为止。
+
+/**
+ * `kept`：capabilities/kept.mjs 的 capability；`changed()`：那一行变了；`tell(text, act?)`：顶上的提示，act 是 { label, run }。
+ * 回答 { row() }：给外框的那一行 { go, busy? }，没记东西为 undefined。
+ */
+export function createForget({ kept, signal, changed, tell }) {
+  let busy = false;
+  const set = (next) => {
+    busy = next;
+    if (!signal.aborted) changed();
+  };
+  const off = kept.onChange(() => !signal.aborted && changed());
+  signal.addEventListener('abort', off, { once: true });
+  async function go() {
+    if (busy) return;
+    set(true);
+    try {
+      const undo = await kept.clear();
+      if (!signal.aborted) tell('网页记住的东西清掉了', { label: '撤销', run: undo });
+    } catch {
+      if (!signal.aborted) tell('没清掉，再点一次');
+    }
+    set(false);
+  }
+  return { row: () => (kept.any() ? { go, busy } : undefined) };
+}

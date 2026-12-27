@@ -1471,3 +1471,4 @@ JSON 文件（`package.json`）没法写注释，改动只记在这里。
 | `editor-kit/src/frame/boot.ts` | `BootGift` 加 `kept`、`room`。改动头一次马上说，之后隔 100 毫秒；答滚到哪、把话交给手以前先说完；放不下时只说一声。别处改的换进来，照浏览器的规矩发 `storage`，自己还没交到的几项不盖。 |
 | `editor-kit/src/frame/talk.ts` | 口子上多一种 `kept`，两头各一句。 |
 | `editor-kit/src/frame/run.ts` | `giftFor` 收 `kept`、`room`；`FrameEvents.kept`、`FrameRun.tellKept`。 |
+| `editor-kit/src/chrome/{index,mount,styles}.ts` | 名字那一层多一行「清掉网页记住的东西」，宿主给了 `FileFacts.kept` 才有。 |

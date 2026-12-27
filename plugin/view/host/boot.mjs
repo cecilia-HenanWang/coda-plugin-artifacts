@@ -188,6 +188,7 @@ bindContexts(window.coda, async ({ session, path, home, switched, fallback, via,
     const arrival = trail.arrived(meta.path, via, switched ? path : undefined);
     declareBack();
     shell.setFile(meta.path, meta.id);
+    if (parts.kept) shell.setKept(parts.kept.capability);
     at(meta.path);
     shell.setSessions(() => call('boards/sessions', { session, id: meta.id }, { signal }));
     trace.sync = db.sync;

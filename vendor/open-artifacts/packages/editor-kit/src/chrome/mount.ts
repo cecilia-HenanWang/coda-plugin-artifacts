@@ -942,6 +942,19 @@ export const mountChrome: MountChrome = (options) => {
       }
       parts.push(row);
     }
+    if (facts.kept) {
+      const row = el(doc, 'div', 'cc-row cc-one cc-forget');
+      const node = button(doc, 'cc-b cc-t');
+      node.textContent = '清掉网页记住的东西';
+      node.setAttribute('data-id', 'forget');
+      node.disabled = facts.kept.busy === true;
+      node.addEventListener('click', () => {
+        apply({ type: 'went', wide: layout.wide }); // 看网页重来的样子，和顶上那句带「撤销」的
+        file.get().kept?.go();
+      });
+      row.append(node);
+      parts.push(row);
+    }
     if (facts.recent.length) {
       parts.push(el(doc, 'h5', 'cc-section', '最近改过的'));
       for (const one of facts.recent) {
