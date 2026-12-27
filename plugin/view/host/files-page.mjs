@@ -435,7 +435,7 @@ export function filesPage({ container, load, thumbs, plan, create, adopt, sample
     return button;
   }
 
-  const openable = (path, some = formats) => some.some((format) => format.extensions.some((end) => path.endsWith(end))); // 不列的格式写明了路径也打得开
+  const openable = (path, some = formats) => some.some((format) => format.extensions.some((end) => path.toLowerCase().endsWith(end))); // 不列的格式写明了路径也打得开
   const opening = (path) => doing(`打开 ${path}`, '', () => open(path), { path });
   /** 搜到了别的，却没有写明的这个路径：最上面给一行直接打开。要写了目录（装依赖的、整个被忽略的目录不列）；首页不列的格式怎么都搜不到，光一个文件名也给。 */
   const direct = (query, files) => {

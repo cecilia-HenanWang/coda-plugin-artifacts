@@ -615,6 +615,8 @@ await comments.withdraw(id, { session, item });            // → { item, rev, q
 
 外壳按打开的路径取一份格式说明（`view/host/formats/`，成员见 `index.mjs` 文件头），用哪个编辑器、给哪几项能力、怎么称呼都从它问；`/open` 总带 `format`。还没选文件时（首页）不认定是哪种格式，栏上写「Artifacts」，两种编辑器都不取。调用方给了路径（`args.path` 或 `args.file`）就直接打开它，打不开时到首页，写明原因。
 
+Coda 文件菜单里的「在 Artifacts 中打开」（清单的 `fileActions`，后缀就是首页列的几种）走的也是这一条：`args.file` 是 `{ name, path, line?, writable }`，`path` 是绝对路径，要在会话的工作目录里；`line` 是人点的那个链接带的行号，格式说明有 `spotOfLine` 的（现在只有文档）停到那一行，只跟着这一次开的这一份。视图开着时再点一个，不重新载入，照换文件的规矩换过去（没存完的先收尾）；点的就是开着的这一份时不动，也不跳到新的行号。
+
 `text`（`view/host/capabilities/text.mjs`）给以整份文字为真相的格式：
 
 | 成员 | 作用 |
