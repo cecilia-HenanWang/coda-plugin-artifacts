@@ -4891,10 +4891,12 @@ const STORAGE = `(function(){
 try{if(localStorage&&sessionStorage)return;}catch(e){}
 var kept=new WeakMap(),proto=Storage.prototype,FULL=5*1024*1024;
 function of(box){var own=kept.get(box);if(!own)throw new TypeError('Illegal invocation');return own;}
-function put(own,name,value){name=String(name);value=String(value);var size=own.size+value.length-(own.map.has(name)?own.map.get(name).length:-name.length);if(size>FULL)throw new DOMException('The quota has been exceeded.','QuotaExceededError');own.size=size;own.map.set(name,value);}
-function lose(own,name){name=String(name);if(own.map.has(name)){own.size-=name.length+own.map.get(name).length;own.map.delete(name);}}
+function fill(own,name,value){own.size+=value.length-(own.map.has(name)?own.map.get(name).length:-name.length);own.map.set(name,value);}
+function put(own,name,value){name=String(name);value=String(value);if(own.map.get(name)===value)return;if(own.size+value.length-(own.map.has(name)?own.map.get(name).length:-name.length)>FULL)throw new DOMException('The quota has been exceeded.','QuotaExceededError');fill(own,name,value);if(own.note)own.note([name]);}
+function take(own,name){own.size-=name.length+own.map.get(name).length;own.map.delete(name);}
+function lose(own,name){name=String(name);if(!own.map.has(name))return;take(own,name);if(own.note)own.note([name]);}
 var ways={getItem:function(name){var map=of(this).map;name=String(name);return map.has(name)?map.get(name):null;},setItem:function(name,value){put(of(this),name,value);},removeItem:function(name){lose(of(this),name);},
-clear:function(){var own=of(this);own.map.clear();own.size=0;},key:function(at){var names=Array.from(of(this).map.keys());at=at>>>0;return at<names.length?names[at]:null;}};
+clear:function(){var own=of(this),names=Array.from(own.map.keys());own.map.clear();own.size=0;if(own.note&&names.length)own.note(names);},key:function(at){var names=Array.from(of(this).map.keys());at=at>>>0;return at<names.length?names[at]:null;}};
 Object.keys(ways).forEach(function(name){Object.defineProperty(proto,name,{value:ways[name],writable:true,enumerable:true,configurable:true});});
 Object.defineProperty(proto,'length',{get:function(){return of(this).map.size;},enumerable:true,configurable:true});
 ['localStorage','sessionStorage'].forEach(function(which){
@@ -4906,7 +4908,18 @@ deleteProperty:function(to,name){if(typeof name==='string')lose(own,name);else R
 ownKeys:function(to){return Array.from(own.map.keys()).concat(Object.getOwnPropertySymbols(to));},
 getOwnPropertyDescriptor:function(to,name){return own.map.has(name)?{value:own.map.get(name),writable:true,enumerable:true,configurable:true}:Reflect.getOwnPropertyDescriptor(to,name);},
 defineProperty:function(to,name,what){if(typeof name!=='string')return Reflect.defineProperty(to,name,what);put(own,name,what.value);return true;}});
-kept.set(box,own);Object.defineProperty(window,which,{get:function(){return box;},enumerable:true,configurable:true});});
+kept.set(box,own);if(which==='localStorage'&&isList(given.kept))keepUp(own,box);Object.defineProperty(window,which,{get:function(){return box;},enumerable:true,configurable:true});});
+function keepUp(own,box){
+var room=given.room>0?given.room:0,dirty=new Map(),since=new Map(),count=0,over=false,spoke=-1e9,waiting=false,Told=typeof StorageEvent==='function'?StorageEvent:null;
+for(var i=0;i<given.kept.length;i++){var one=given.kept[i];if(isList(one)&&typeof one[0]==='string'&&typeof one[1]==='string')fill(own,one[0],one[1]);}
+own.note=function(names){for(var i=0;i<names.length;i++){dirty.set(names[i],true);since.set(names[i],count+1);}if(waiting)return;var rest=100-(now()-spoke);if(rest<=0)return drain();waiting=true;later(function(){waiting=false;drain();},rest);};
+drain=function(){if(!dirty.size)return;spoke=now();if(own.size>room){if(!over){over=true;tell({kind:'kept',n:++count,over:true});}return;}over=false;var set=[],drop=[];dirty.forEach(function(_,name){since.set(name,count+1);if(own.map.has(name))set[set.length]=[name,own.map.get(name)];else drop[drop.length]=name;});dirty.clear();tell({kind:'kept',n:++count,set:set,drop:drop});};
+absorb=function(said,seen){if(!said||!isList(said.set)||!isList(said.drop))return;var done=[],i,name,was;function mine(name){return dirty.has(name)||since.get(name)>seen;}
+for(i=0;i<said.drop.length;i++){name=said.drop[i];if(mine(name)||!own.map.has(name))continue;done[done.length]=[name,own.map.get(name),null];take(own,name);}
+for(i=0;i<said.set.length;i++){name=said.set[i][0];was=own.map.has(name)?own.map.get(name):null;if(mine(name)||was===said.set[i][1])continue;done[done.length]=[name,was,said.set[i][1]];fill(own,name,said.set[i][1]);}
+if(!own.map.size&&done.length>1)done=[[null,null,null]];
+for(i=0;Told&&i<done.length;i++){var event=new Told('storage',{key:done[i][0],oldValue:done[i][1],newValue:done[i][2],url:location.href});Object.defineProperty(event,'storageArea',{value:box});apply(fire,window,[event]);}};
+}
 })();`;
 const SPOTS = `var rolled=[],stay=function(){};on('scroll',function(event){var node=event.target;if(!(node instanceof Element)||node===document.scrollingElement)return;for(var i=0;i<rolled.length;i++)if(rolled[i]===node)return;rolled[rolled.length]=node;},true);
 function trail(node){var up=[],path=[];for(;node&&node!==document.documentElement;node=node.parentElement){if(node.id&&document.getElementById(node.id)===node){up[up.length]=node.id;break;}if(!node.parentElement)return null;for(var n=0,kids=node.parentElement.children;n<kids.length&&kids[n]!==node;)n++;up[up.length]=n;}if(!node)return null;for(var i=up.length-1;i>=0;i--)path[path.length]=up[i];return path;}
@@ -4922,10 +4935,12 @@ ${hand ? "var hear=function(){},lost=hear;" : ""}var given=${gift ? JSON.stringi
 if(typeof given!=='object'||!given)given={};
 var apply=Reflect.apply,read=Object.getOwnPropertyDescriptor(MessageEvent.prototype,'data').get,bare=Object.setPrototypeOf,own=Object.keys,isList=Array.isArray,later=setTimeout,send=MessagePort.prototype.postMessage,now=performance.now.bind(performance),channel=new MessageChannel(),port=channel.port1;
 function tell(message){try{apply(send,port,[message]);}catch(e){}}
+var drain=function(){},absorb=drain;
 var keys=given.keys===true,entered=!keys,hold=Event.prototype.preventDefault,halt=Event.prototype.stopImmediatePropagation;
 // 这里头不能叫到网页的代码，也不能改页面：回调一完浏览器先跑微任务，那时 window.event 还是口子的事件。心跳、进出当场办，别的都等出去了再说。
 port.onmessage=function(event){var data=apply(read,event,[]);if(!data)return;bare(data,null);if(data.ping>=0)tell({kind:'echo',n:data.ping});else if(typeof data.enter==='boolean')entered=!keys||data.enter;else later(function(){told(data);},0);};
-function told(data){if(typeof data.ping==='number'){if(here())tell({kind:'echo',n:data.ping});}else if(typeof data.spots==='number'){var seen=[];try{seen=spots();}catch(e){}tell({kind:'spots',n:data.spots,spots:seen});}${hand ? "else if('inside' in data)hear(plain(data.inside));" : ""}}${hand ? "\nfunction plain(one){if(typeof one==='object'&&one){if(!isList(one))bare(one,null);var names=own(one);for(var i=0;i<names.length;i++)plain(one[names[i]]);}return one;}" : ""}
+function told(data){if(typeof data.ping==='number'){if(here())tell({kind:'echo',n:data.ping});}else if(typeof data.spots==='number'){drain();var seen=[];try{seen=spots();}catch(e){}tell({kind:'spots',n:data.spots,spots:seen});}else if('kept' in data)absorb(plain(data.kept),data.seen);${hand ? "else if('inside' in data){drain();hear(plain(data.inside));}" : ""}}
+function plain(one){if(typeof one==='object'&&one){if(!isList(one))bare(one,null);var names=own(one);for(var i=0;i<names.length;i++)plain(one[names[i]]);}return one;}
 parent.postMessage({boardEmbed:'port',n:given.n},'*',[channel.port2]);
 // 挂在页面上的都经 on 记一份：网页载入完又 document.open、document.write 会把它们全清掉，清了就当场挂回来，赶在新写进来的脚本之前。
 var listen=addEventListener,hung=[];function on(type,hear,capture){hung.push([type,hear,capture]);apply(listen,window,[type,hear,capture]);}
