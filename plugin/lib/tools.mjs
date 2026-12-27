@@ -115,7 +115,7 @@ export async function registerTools(host, { buffer, comments, proposals = propos
     if (!call.session) throw host.toolError('no_session', 'Coda Artifacts 的工具只能由会话调用：文件按调用会话的工作目录核对');
     return call.session;
   };
-  const fileOf = async (input, session) => buffer.open({ session, path: input.file });
+  const fileOf = async (input, session, within) => buffer.open({ session, path: input.file, within });
   // board@1 只收白板：按给的路径和解开链接后的真实路径认格式，别的格式报 not_board，不登记、不载入，状态不动。
   const boardFileOf = async (input, session) => buffer.open({ session, path: input.file, only: boardFormat });
   // 只读的版本操作：凭登记信息找文件，不要求文件还在（规则同不给文件时的 versions）。
@@ -310,8 +310,7 @@ export async function registerTools(host, { buffer, comments, proposals = propos
         if (more.length === 0) throw error;
         throw new BufferError(error.code, [error.message, ...more].join('。'));
       }
-      const meta = await fileOf({ file: join(checkout, path) }, session);
-      if (meta.checkout !== checkout) throw new BufferError('outside_workspace', '会话的工作目录刚换过，这个文件不在原来认出的那个里。再交一次'); // 换到上一层目录的，绝对路径还在里面，打开不报
+      const meta = await fileOf({ file: join(checkout, path) }, session, checkout);
       const text = say ?? panel.title;
       const readVersion = await runtime.wholeVersionOf(meta.id, session);
       const add = (where) => proposals.add(meta.id, { ...where, session, panel, readVersion, hold: true });
