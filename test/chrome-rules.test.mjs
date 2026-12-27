@@ -538,3 +538,22 @@ test('右上两颗的数没变就不再交给外框：每打一个字都会来�
     { tune: null, comments: { count: 3 } },
   ]);
 });
+
+test('贴着某样东西的那一条开的下拉往离开它的一边开；那边放不下换一边，两边都放不下挑大的', () => {
+  const view = { width: 760, height: 700 };
+  // 图在条上面：离开它就是往下，哪怕这一条在下半页、平常会往上开。
+  const host = { x: 200, y: 420, w: 320, h: 40 };
+  const from = { x: 240, y: 424, w: 32, h: 32 };
+  const picture = { x: 200, y: 180, w: 320, h: 228 };
+  const size = { width: 312, height: 170 };
+  assert.equal(placeLayer({ from, host, size, view, top: 44 }).y, 420 - 6 - 170, '没给图时照原来');
+  assert.equal(placeLayer({ from, host, size, view, top: 44, away: picture }).y, 466);
+  // 图在条下面：往上。
+  assert.equal(placeLayer({ from, host, size, view, top: 44, away: { ...picture, y: 480 } }).y, 420 - 6 - 170);
+  // 离开图的那边放不下、盖住图的那边放得下：换过去。
+  const low = { ...host, y: 600 };
+  assert.equal(placeLayer({ from, host: low, size, view, top: 44, away: { ...picture, y: 360 } }).y, 600 - 6 - 170);
+  // 两边都放不下：挑露得多的一边，限高。
+  const tall = { width: 312, height: 900 };
+  assert.deepEqual(placeLayer({ from, host, size: tall, view, top: 44, away: picture }), placeLayer({ from, host, size: tall, view, top: 44 }));
+});

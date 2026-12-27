@@ -13,6 +13,7 @@
  */
 
 import {
+  type BoardElement,
   BOARD_THEME_COLORS,
   MAX_CONTRAST_POINTS,
   MAX_CONTRAST_POINTS_HARD,
@@ -225,6 +226,19 @@ export function parseRestylableDrawnSvg(svg: string): RestylableDrawing | undefi
   );
   if (shut.has(root)) return undefined;
   return { root, shut, cuts };
+}
+
+const restylables = new WeakMap<BoardElement, boolean>();
+
+/** 换得动画风的：是插图（SVG），并且改画认得它。照片、视频、带文字或样式表的不算。 */
+export function restylable(element: BoardElement): boolean {
+  if (element.type !== 'image' || element.video !== undefined || imageDrawingLook(element) === undefined) return false;
+  let answer = restylables.get(element);
+  if (answer === undefined) {
+    const svg = decodeSvgDataUrl(svgTextToBase64DataUrl(element.src) ?? element.src, true);
+    restylables.set(element, (answer = svg !== undefined && parseRestylableDrawnSvg(svg) !== undefined));
+  }
+  return answer;
 }
 
 /** The color a pen paints `currentColor` in. */

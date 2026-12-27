@@ -130,14 +130,22 @@ const overlap = (a: Rect, b: Rect): number =>
 /**
  * 点按钮开的一层落在哪。`from` 是那颗按钮，`host` 是它所在的那一块；不压住左上、右上两块：
  * `host` 在上半页就往下放，在下半页就往上放；放不下就换一边，还不下就限高（里面滚）。
+ * 要看着某样东西变的那一层另给 `away`（那样东西）：改成往离开它的一边开；那边放不下、另一边放得下才换过去。
  */
-export function placeLayer(o: { from: Rect; host: Rect; size: Size; view: Size; top: number }): { x: number; y: number; maxHeight: number } {
+export function placeLayer(o: { from: Rect; host: Rect; size: Size; view: Size; top: number; away?: Rect }): { x: number; y: number; maxHeight: number } {
   const { from, host, size, view } = o;
   const x = clamp(from.x + from.w / 2 - size.width / 2, EDGE, Math.max(EDGE, view.width - EDGE - size.width));
   const below = { y: host.y + host.h + 6, room: view.height - (host.y + host.h + 6) - EDGE };
   const above = { room: host.y - 6 - o.top };
   const upper = host.y + host.h / 2 < view.height / 2;
-  const down = upper ? below.room >= size.height || below.room >= above.room : !(above.room >= size.height || above.room >= below.room);
+  let down = upper ? below.room >= size.height || below.room >= above.room : !(above.room >= size.height || above.room >= below.room);
+  if (o.away) {
+    // 那样东西在这一条上面，离开它就是往下。两边都放不下时照上面的挑大的一边。
+    const off = o.away.y + o.away.h / 2 < host.y + host.h / 2;
+    const fits = (side: boolean): boolean => (side ? below.room : above.room) >= size.height;
+    if (fits(off)) down = off;
+    else if (fits(!off)) down = !off;
+  }
   if (down) return { x, y: below.y, maxHeight: Math.max(0, below.room) };
   const height = Math.min(size.height, above.room);
   return { x, y: Math.max(o.top, host.y - 6 - height), maxHeight: Math.max(0, above.room) };

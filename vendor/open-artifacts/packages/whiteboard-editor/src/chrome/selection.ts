@@ -7,7 +7,7 @@
 import { alignmentUnits, withoutLockedIds } from '@openartifactsai/whiteboard-core';
 import type { Act, BarItem, Groups, Opener, Selection } from '@openartifactsai/editor-kit/chrome';
 import { barLook, whatIs, type Facts, type Hands, type Look } from './facts.ts';
-import { BACKWARD, CELLS, CROP, FORWARD, HIDE, LAYERS, LINE, OPEN, UNGROUP } from './icons.ts';
+import { BACKWARD, CELLS, CROP, FORWARD, HIDE, LAYERS, LINE, LOOK, OPEN, UNGROUP } from './icons.ts';
 import { canTidy, grouping, looseArrows, moreRows } from './menus.ts';
 import { arrowRows, cellRows, colors, edgeRows, keysLabel, listAct, markActs, textAlignChoice, textRows, worded } from './rows.ts';
 
@@ -92,6 +92,7 @@ function toolsOf(facts: Facts, look: Look, hands: Hands): Groups {
       text,
       line,
       what === 'image' && { kind: 'act', id: 'crop', label: '裁剪', icon: CROP, goto: true, run: () => send({ do: 'crop', id: one.id }) },
+      facts.styled && { kind: 'open', id: 'look', label: '画风', icon: LOOK, away: true, rows: () => [[{ kind: 'custom', id: 'look-list', mount: draw.looks() }]] },
       facts.layered && { kind: 'open', id: 'layers', label: '图层', icon: LAYERS, rows: () => [[{ kind: 'custom', id: 'layer-list', mount: draw.layers(null) }]] },
       // 视频存不下链接（规整时会丢掉），所以只有图片有。
       what === 'image' && one.type === 'image' && { kind: 'open', id: 'link', label: '链接', icon: 'link', on: one.href !== undefined, unroll: true, fold: { into: 'more', rank: 2 }, rows: () => [[{ kind: 'custom', id: 'link-box', mount: draw.link('image') }]] },

@@ -8,6 +8,20 @@
 - 原有的版权声明、`LICENSE`、`NOTICE` 不动。构建产物（`plugin/view/editor/`、`plugin/view/editor-markdown/`、`plugin/view/editor-html/`、`plugin/view/editor-tune/`、`plugin/lib/oa/`）带上 `LICENSE`、`NOTICE`；本清单整个插件只带一份，在 `plugin/lib/oa/`。编辑器产物的每个 .js、.css 开头另有一段 `/*!` 许可证注释。
 - 核对哪些文件改过：`git diff --stat 5f66412 -- vendor/open-artifacts/packages`（5f66412 是开始直接修改前的最后一个提交，那时 `packages/` 与上游逐字节一致）。
 
+## 2026-12-27：插图换画风
+
+选中一张插图，多一颗「画风」：点开七张当场画的小图，点了就换，撤销一步退回。只有改画认得的插图出这一颗。换回「原样」以后图里的层照样点得到。
+
+路径相对 `packages/`。
+
+| 文件 | 改动 |
+| --- | --- |
+| `whiteboard-editor/src/chrome/looks.tsx` | 新增：七张小图那一层。 |
+| `whiteboard-editor/src/chrome/{facts,selection,read,draws,icons}.ts(x)`、`tools.css` | 选中条多一颗「画风」。 |
+| `whiteboard-editor/src/export/drawn-svg.ts` | 加 `restylable`：这样东西换不换得动。 |
+| `whiteboard-editor/src/services/drawing-layers.ts`、`lib/layer-picking.ts` | `原样` 的插图也点得进层；删掉只为排除它的 `isLayeredStyle`。原来双击这种带名字分组的图进裁剪，现在进层（裁剪在条上）。 |
+| `editor-kit/src/chrome/{index,mount,place}.ts` | 开层按钮可带 `away`：那一层往离开选中那样东西的一边开。没带的摆法不变。 |
+
 ## 2026-12-27：参数页先收起来
 
 路径相对 `packages/`。

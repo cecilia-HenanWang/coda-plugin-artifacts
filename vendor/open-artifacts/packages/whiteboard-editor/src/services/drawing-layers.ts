@@ -52,7 +52,6 @@ import {
   LAYER_REFUSAL_GAP_MS,
   drawingPointAt,
   drawingSlop,
-  isLayeredStyle,
   layerEditWait,
   layerHiddenMessage,
   layerMovedMessage,
@@ -90,7 +89,7 @@ function overlaps(a: LayerBox, b: LayerBox): boolean {
 }
 
 function readLayeredDrawing(element: ImageElement): LayeredDrawing | undefined {
-  if (!isLayeredStyle(imageDrawingLook(element))) return undefined;
+  if (element.video !== undefined || imageDrawingLook(element) === undefined) return undefined;
   const svg = decodeSvgDataUrl(element.src, true);
   const layers = svg === undefined ? undefined : drawingLayersOf(svg);
   const shapes = svg === undefined || layers === undefined ? undefined : drawingLayerShapesOf(svg);
