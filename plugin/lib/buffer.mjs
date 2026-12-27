@@ -28,7 +28,7 @@ import { basename, dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { BufferError, reusedOperation } from './errors.mjs';
-import { confine, fileDir, isTempOf, locateFile, readMeta, registerFile, registeredFile, sha256, tempPathOf, writeMeta } from './files.mjs';
+import { confine, fileDir, isTempOf, locateFile, nameOf, readMeta, registerFile, registeredFile, sha256, tempPathOf, writeMeta } from './files.mjs';
 import { formatOf } from './formats/index.mjs';
 import { append as appendLines } from './jsonl.mjs';
 import { mergePatch } from './merge-patch.mjs';
@@ -169,7 +169,7 @@ export function createBuffer({ host, state, writeDelayMs = 300, idleMs = 10 * 60
   const textOf = async (meta) => {
     await confine(meta);
     const { text } = await readWithKey(join(meta.checkout, meta.path), formatOf(meta.path).decode);
-    if (text === null) throw new BufferError('not_found', `文件不存在：${meta.path}`);
+    if (text === null) throw new BufferError('not_found', `文件不存在：${nameOf(meta)}`);
     return text;
   };
 
@@ -235,7 +235,7 @@ export function createBuffer({ host, state, writeDelayMs = 300, idleMs = 10 * 60
     let { text, key } = await readWithKey(absolute, format.decode);
     // 文件和上次知道的不一样、版本记录里又有没写回的批：读到的可能是别人写了一半的，静下来再拿去恢复。
     if (format.partialReads && text !== null && sha256(text) !== meta.hash && await unwritten(id, format)) ({ text, key } = await readQuiet(absolute, format.decode));
-    if (text === null) throw new BufferError('not_found', `文件不存在：${meta.path}`);
+    if (text === null) throw new BufferError('not_found', `文件不存在：${nameOf(meta)}`);
     const parsed = format.parse(text);
     const done = await carryOn(meta, text, take);
     if (take) take.done = done;
@@ -1914,10 +1914,10 @@ export function createBuffer({ host, state, writeDelayMs = 300, idleMs = 10 * 60
                   later = await one.writeBack() === LATER;
                   if (!later) await one.retryLog();
                 } finally {
-                  if (!later && one.dirty.size > 0) unsaved.push({ id: one.id, path: one.meta.path });
+                  if (!later && one.dirty.size > 0) unsaved.push({ id: one.id, path: nameOf(one.meta) });
                 }
                 if (!later && one.dirty.size > 0) {
-                  throw new BufferError(one.problem?.code ?? 'write_failed', `${one.meta.path} 有改动没写回（${one.problem?.message ?? '原因不明'}），改动记在 ops.jsonl 里，下次载入时补写`);
+                  throw new BufferError(one.problem?.code ?? 'write_failed', `${nameOf(one.meta)} 有改动没写回（${one.problem?.message ?? '原因不明'}），改动记在 ops.jsonl 里，下次载入时补写`);
                 }
               } finally {
                 if (!later) one.close(); // 写回出错（如状态目录写不了）也照样关掉

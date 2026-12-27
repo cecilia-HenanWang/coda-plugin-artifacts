@@ -115,7 +115,7 @@ export async function each(list, task) {
 
 // 同一个项目、同一个相对路径、别的检出里登记过的。
 async function siblings(state, meta) {
-  if (!meta.project?.id) return [];
+  if (meta.place === 'uploads' || !meta.project?.id) return []; // 上传目录里的不参加接着用
   const ids = await readdir(join(state, 'files')).catch(() => []);
   const metas = await each(ids.filter((id) => id !== meta.id), (id) => readMeta(state, id).catch(() => null));
   return metas.filter((one) => one && one.project?.id === meta.project.id && one.path === meta.path && one.checkout !== meta.checkout);
