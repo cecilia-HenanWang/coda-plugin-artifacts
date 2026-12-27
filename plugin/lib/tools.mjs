@@ -286,7 +286,8 @@ export async function registerTools(host, { buffer, comments, proposals = propos
     async propose(input, session) {
       const { file, thread, at, say, proposalFile, computeFile, startFile, ...direct } = input;
       // 要不要 at、挂在哪、写法说明在哪，都照真正会打开的那个文件的格式（链接指到哪算哪），不看给的名字。先只认出它：写法不对的，不登记、不载入。
-      const { path } = await locateFile(host, state, { session, path: file });
+      // 工作目录也只在这里问一次：方案文件从同一个目录读，下面打开给绝对路径，中途换到别的目录的报 outside_workspace，不会读着这边、改到那边。
+      const { path, checkout } = await locateFile(host, state, { session, path: file });
       const format = formatOf(path);
       if (!format.kit || !format.anchorFor) throw new BufferError('invalid', `${format.labels.file}这种文件还不支持可调的面板。要改就直接改，拿不准的在回复里问人`);
       // 面板挂整份的格式：不用给 at，给了也不看。
@@ -297,7 +298,7 @@ export async function registerTools(host, { buffer, comments, proposals = propos
       if (proposalFile !== undefined && given.length > 0) throw new BufferError('invalid', `方案二选一：给了 proposalFile 就不要再给 ${given.join('、')}`);
       if (proposalFile === undefined && (computeFile !== undefined || startFile !== undefined)) throw new BufferError('invalid', 'computeFile、startFile 要和 proposalFile 一起给（控件写在 proposalFile 里）');
       if (proposalFile === undefined && given.length === 0) throw new BufferError('invalid', '没给方案：直接给 title、controls（和 compute、start、presets），或给 proposalFile');
-      const rest = proposalFile === undefined ? direct : await readProposal((await workspaceOf(host, session)).checkout, { proposalFile, computeFile, startFile });
+      const rest = proposalFile === undefined ? direct : await readProposal(checkout, { proposalFile, computeFile, startFile });
       let panel;
       try {
         panel = checkProposal(rest);
@@ -309,7 +310,7 @@ export async function registerTools(host, { buffer, comments, proposals = propos
         if (more.length === 0) throw error;
         throw new BufferError(error.code, [error.message, ...more].join('。'));
       }
-      const meta = await fileOf({ file: path }, session);
+      const meta = await fileOf({ file: join(checkout, path) }, session);
       const text = say ?? panel.title;
       const readVersion = await runtime.wholeVersionOf(meta.id, session);
       const add = (where) => proposals.add(meta.id, { ...where, session, panel, readVersion, hold: true });

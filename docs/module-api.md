@@ -483,7 +483,7 @@ await comments.withdraw(id, { session, item });            // → { item, rev, q
 
 - **全部文件**（`lib/home.mjs`；页面是 `view/host/files-page.mjs`，样子见 [design.md](design.md)）：不认识哪一种格式，标题、缩略图、新文件的内容都问适配器的 `home`（成员见 `formats/index.mjs` 文件头），没有 `home` 的格式（参数文件，第 18 节）不列在这一页，没有 `home.blank` 的（网页）不能在这里新建。网页的标题只看文件开头 16 KB（`lib/html/title-head.mjs`），不解析整份；构建产物、覆盖率报告、文档站这几类工具写出来的目录里的网页收进「其他」（`lib/file-groups.mjs`）。
   - **`/files`**，不带 `query`：`{ groups: [{ format, total, files, aside: { total, why, files } }], truncated?, skipped? }`。每种格式一段，新的在前，`files` 最多 50 个，`total` 是真的个数；收起来的在 `aside`，另给 50 个，`why` 是有哪几类原因。一个文件是 `{ path, format, title, modifiedAt, aside? }`。一个文件都没有的格式不回答。
-  - 带 `query`：`{ files, total, truncated?, skipped? }`，最多 50 个。空格隔开的几个词都要在标题或路径里，不分大小写和重音的拆合写法；收起来的也搜得到，排在最后；标题或文件名里就全有的在前；打的正好是一个文件的路径（不分大小写，开头的 `./` 不算）时它排第一。工作目录里的绝对路径按里面的相对路径搜。`format` 只搜一种。`query` 不是字符串报 `invalid`。文件多于 5000 个时，再多的只按路径搜。
+  - 带 `query`：`{ files, total, truncated?, skipped? }`，最多 50 个。空格隔开的几个词都要在标题或路径里，不分大小写和重音的拆合写法；收起来的也搜得到，排在最后；标题或文件名里就全有的在前；打的正好是一个文件的路径（不分大小写，开头的 `./` 不算）时它排第一。打的正好是一个在的、打得开、却不在结果里的文件（不列的目录里的、首页不列的格式、经链接指到的），另带 `exact`：它的真实路径；没有就没有这一项。工作目录里的绝对路径按里面的相对路径搜。`format` 只搜一种。`query` 不是字符串报 `invalid`。文件多于 5000 个时，再多的只按路径搜。
   - **列哪些**（`find-files.mjs` 的 `listFiles`）：目录在 git 仓库里时问 git：跟踪着的，没跟踪也没被忽略的，加上忽略清单里单独写的文件（整个被忽略的目录不进去看），不限深度，套着的仓库和子模块各问各的；不在仓库里、或 git 用不了时一层一层扫，最深 6 层，最多看 2 万个目录项。两种办法都不进点开头的目录和装依赖的目录（`node_modules`、`vendor`、`bower_components`、`Pods`、`venv`、`__pycache__`），不跟随链接。没列全带 `truncated: true`；有子目录读不了时 `skipped` 给出数量。大于 2 MB 的 `.md` 照列，打开时报错。根目录读失败报 `unavailable`。
   - **时间**：没有未提交改动的文件是最后一次提交的时间，改了的、暂存了的、没进 git 的是文件时间。提交时间从开始列算起最多等 100 毫秒，到点、出错、没有提交过就整个仓库用文件时间；翻提交记录的那条命令在后面跑完，结果按 HEAD 记住，下一次列就有。往回看 2000 次碰过这些文件的提交，更早的按看到的最老一次算；套着很多仓库时只问先扫到的 20 个。
   - **收起来**（`file-groups.mjs`）：测试数据、许可证、改动清单、助手的技能，只看路径，几条都对得上按这个先后算。两条例外：在这里打开后改过的（版本记录里有人或助手写的一行，只打开看过不算）不收；一种格式里收走一半以上（含刚好一半）时，占得最多的那一类不收。
@@ -1895,7 +1895,7 @@ await notices.anchorNotice(id, { session, item });        // → { anchorNotice?
 
 - 方案二选一，两样都给、都没给是 `invalid`：
   - 直接给 `title`、`controls`、`compute?`、`start?`、`presets?`。
-  - 给文件：`proposalFile`（试跑脚本的 `方案.json`），`compute`、`start` 单独写的另给 `computeFile`、`startFile`（脚本的 `--compute`、`--start`，要和 `proposalFile` 一起给；JSON 里已经有同名的一项就不能再给）。读法和脚本一样：JSON 里的 `file`、`thread`、`at`、`say` 不读，单独的函数文件开头的 BOM 和 `export default` 去掉。
+  - 给文件：`proposalFile`（试跑脚本的 `方案.json`），`compute`、`start` 单独写的另给 `computeFile`、`startFile`（脚本的 `--compute`、`--start`，要和 `proposalFile` 一起给；JSON 里已经有同名的一项就不能再给）。读法和脚本一样：JSON 里的 `file`、`thread`、`at`、`say` 不读，单独的函数文件开头的 BOM 和 `export default` 去掉。工作目录只在认要改的那个文件时查一次，方案文件从同一个目录读；中途会话换了目录报 `outside_workspace`。
   - 两个路径相对会话工作目录或为绝对路径，解开链接后要在工作目录之内（`outside_workspace`）。先看大小（超过整个方案上限的 4 倍是 `too_large`）再读；没有、不是文件是 `not_found`；不是 UTF-8、JSON 坏了是 `invalid`。
   - 读进来之后和直接给走同一套核对和存储：存的是内容，之后文件改了、删了都不影响面板。
 - 先打开文件。下面几条都照解开链接以后真正打开的那个文件的格式，不看 `file` 写的扩展名。

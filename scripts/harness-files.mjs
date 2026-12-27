@@ -341,7 +341,7 @@ async function steps() {
     await tab.fill(FIND, '没有这个.json');
     await until('照常给新建', async () => (await tab.all('.ca-files-do .ca-files-sub')).join() === '存成 没有这个.board.json');
   });
-  await step('写明路径：正好是它的排第一，回车打开；列表里没有的在最上面给「打开 …」；打不开写明原因，再打字收起', async () => {
+  await step('写明路径：正好是它的排第一，回车打开；有这个文件、列表里没有的在最上面给「打开 …」，没有这个文件就不给；打不开写明原因，再打字收起', async () => {
     await writeFile(join(workspace, 'docs/README.md'), '# 新的\n');
     for (const [n, typed] of ['README.md', `"${workspace}/README.md"`, `file://${workspace}/README.md`].entries()) {
       await tab.fill(FIND, typed);
@@ -349,15 +349,20 @@ async function steps() {
       assert.equal(await tab.opened(7 + n), 'README.md', typed);
     }
     await mkdir(join(workspace, 'a/x/docs'), { recursive: true });
-    await writeFile(join(workspace, 'a/x/docs/计划.md'), '# 深的\n');
-    await tab.evaluate("did.bad = 'x/docs/计划.md'");
-    await tab.fill(FIND, 'x/docs/计划.md');
-    await until('两行', async () => (await tab.all('.ca-files-body .ca-files-name')).join() === '打开 x/docs/计划.md,深的');
+    await writeFile(join(workspace, 'a/x/docs/计划.tune.md'), '# 深的\n');
+    await tab.fill(FIND, 'x/docs/计划.tune');
+    await until('没有这个文件，只有搜到的', async () => (await tab.all('.ca-files-body .ca-files-name')).join() === '深的');
+    await mkdir(join(workspace, 'x/docs'), { recursive: true });
+    await writeFile(join(workspace, 'x/docs/计划.tune'), '{}\n');
+    await tab.evaluate("did.bad = 'x/docs/计划.tune'");
+    await tab.fill(FIND, './x/docs/计划.tune');
+    await until('两行', async () => (await tab.all('.ca-files-body .ca-files-name')).join() === '打开 x/docs/计划.tune,深的');
     await tab.key('Enter');
     await until('写明原因', async () => (await tab.all('.ca-files-fault')).join() === '打不开：坏了');
     await tab.fill(FIND, '计划');
     await until('收起', async () => (await tab.all('.ca-files-fault')).length === 0);
     await rm(join(workspace, 'a'), { recursive: true });
+    await rm(join(workspace, 'x'), { recursive: true });
     await rm(join(workspace, 'docs/README.md'));
   });
   await step('列不出来交给调用方，再试一次就好；缩略图要不到不报错', async () => {
@@ -467,12 +472,17 @@ async function steps() {
     assert.deepEqual(await tab.evaluate(`[...document.querySelectorAll('[data-path]')].map((one) => one.dataset.path).sort()`), ['game/feel.md', '路线图.board.json', '跳.tune.md']);
     await tab.fill(FIND, '跳.tune');
     await until('搜到了别的，写全了的参数文件也给一行打开它，排最前', async () => (await tab.evaluate(`[...document.querySelectorAll('[data-path]')].map((one) => one.dataset.path).join()`)) === '跳.tune,跳.tune.md');
+    await rm(join(workspace, '跳.tune'));
     await tab.fill(FIND, 'feel');
     await until('搜到的只有文档', async () => (await tab.evaluate(`[...document.querySelectorAll('[data-path]')].map((one) => one.dataset.path).join()`)) === 'game/feel.md');
     await tab.fill(FIND, 'game/feel.tune');
     await until('贴路径给一行打开它', async () => await tab.evaluate(`Boolean(document.querySelector('[data-path="game/feel.tune"]'))`));
     await tab.tap('[data-path="game/feel.tune"]');
     assert.equal(await tab.opened(1), 'game/feel.tune');
+    await tab.fill(FIND, '跳.tune');
+    await until('那个参数文件不在了，只剩文档', async () => (await tab.evaluate(`[...document.querySelectorAll('[data-path]')].map((one) => one.dataset.path).join()`)) === '跳.tune.md');
+    await tab.key('Enter');
+    assert.equal(await tab.opened(2), '跳.tune.md');
     await tab.tap('.ca-files-new');
     assert.deepEqual(await tab.all('.ca-files-layer [data-kind]'), ['白板', '文档']);
     await tab.fill(NAME, 'x.tune');
