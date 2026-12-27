@@ -1,5 +1,5 @@
 // 参数页的面板跟着文件里的数停（真的模块、视图能力、编辑器的面板模型）：编号和参数同名的控件不用写 start；
-// 人没拨过的控件不会把任何一处手改的数写回去；撤掉的采纳，页里的面板、浮窗、名字那一排、清单上的标记说的一样。
+// 人没拨过的控件不会把任何一处手改的数写回去；撤掉的采纳，页里的面板、浮窗、名字那一排说的一样。
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { waitFor } from './support/mock-coda.mjs';
@@ -10,7 +10,6 @@ import { FEEL, tuneView } from './support/tune-view.mjs';
 const load = editorSource({ 'ui/src/index': 'export const toast = { add() {} };' });
 const { dockPanel } = await load('tune-editor/src/tune');
 const { tuneDock } = await load('editor-kit/src/tune/index');
-const { createTalk } = await load('tune-editor/src/talk');
 const { tunePanels } = await load('tune-editor/src/panels');
 
 // 停的数都写成和文件对不上的：照它算就会改回去。弹跳是抽象的，没拨过时算出来是 0，也不许写。力气归两个控件。
@@ -124,7 +123,7 @@ test('一个都没拨过、停着就有改动的面板（没有同名的控件�
   await same(() => [page.trying(), panel.state().inputs], [{ shake: 7 }, { mood: 7 }], '照样画着');
 });
 
-/** 照浮窗和外框的样子把「调整」接上（只剩这一块，一直开着），和清单上的标记一起读。 */
+/** 照浮窗和外框的样子把「调整」接上（只剩这一块，一直开着）。 */
 function shows(t, page) {
   let tabs = [];
   const state = { layer: null, block: 'tune', popped: true, reviewing: false, away: false };
@@ -142,25 +141,19 @@ function shows(t, page) {
     version: () => page.proposals.version(), content: () => page.params.docs(), open: (id) => dockPanel(page.proposals, page.panels, id, () => changed.forEach((listener) => listener())),
     see() {}, redo: async () => true, forget() {}, wish: async () => false, resend() {}, goThread() {}, unsure: '不确定',
   }, () => none);
-  const talk = createTalk({
-    scope: '["s","f"]', comments: page.comments, agent: null, history: null, useHistoryAvailable: () => false, preview() {}, has: () => true, reveal() {}, shelf: () => page.proposals.shelf(), openPanel() {}, openLink() {}, changed() {},
-  });
-  t.after(() => {
-    talk.stop();
-    dock.destroy();
-  });
+  t.after(() => dock.destroy());
   return {
     dock,
-    /** 名字后面的勾、面板上说的、清单上那颗滑杆形的标记（还没采纳才有）。 */
+    /** 名字后面的勾、面板上说的。 */
     said() {
       const body = dock.body();
       const said = body.kind === 'panel' ? (body.adopted !== null ? '采纳过' : body.note?.text ?? '') : body.kind;
-      return { tick: tabs[0]?.done, said, mark: talk.all().get('gravity')?.kind === 'tune' };
+      return { tick: tabs[0]?.done, said };
     },
   };
 }
 
-test('小勾：采纳、撤销、重做、别人改回去——页里的面板、浮窗、名字那一排、清单上的标记说的一样', async (t) => {
+test('小勾：采纳、撤销、重做、别人改回去——页里的面板、浮窗、名字那一排说的一样', async (t) => {
   const view = await tuneView(t, { content, panel: PANEL });
   const [page, float] = [await view.open(), await view.open()];
   await view.propose();
@@ -169,7 +162,7 @@ test('小勾：采纳、撤销、重做、别人改回去——页里的面板�
   const all = async (wanted, what) => {
     for (const one of both) await same(one.said, wanted, what);
   };
-  const [no, yes] = [{ tick: false, said: '', mark: true }, { tick: true, said: '采纳过', mark: false }];
+  const [no, yes] = [{ tick: false, said: '' }, { tick: true, said: '采纳过' }];
   await all(no, '还没采纳');
   // 在浮窗里采纳。
   both[1].dock.input('gravity', 2400);

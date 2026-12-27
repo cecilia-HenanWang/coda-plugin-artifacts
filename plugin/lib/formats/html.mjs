@@ -87,8 +87,8 @@ function where(text, location) {
 export const htmlFormat = Object.freeze({
   name: 'html',
   extensions: ['.html', '.htm'],
+  typed: ['.html', '.htm'],
   home: {
-    typed: ['.html', '.htm'],
     headBytes: HEAD_BYTES,
     titleOf: titleOfHead,
   },

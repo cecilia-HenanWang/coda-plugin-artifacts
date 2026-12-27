@@ -32,7 +32,7 @@ const saidFrom = (found) => [found.sure, found.element && found.element.words];
 test('登记：.html、.htm 是网页，收可调面板，列在「全部文件」里但不能新建', async () => {
   assert.equal(formatOf('a/index.html'), htmlFormat);
   assert.equal(formatOf('b.htm'), htmlFormat);
-  assert.deepEqual([htmlFormat.home.typed, htmlFormat.home.blank, htmlFormat.home.thumb], [['.html', '.htm'], undefined, undefined]);
+  assert.deepEqual([htmlFormat.typed, htmlFormat.home.blank, htmlFormat.home.thumb], [['.html', '.htm'], undefined, undefined]);
   // 助手交面板时核对的、页面里算效果用的是同一份现成算法。
   const { html } = await import('../plugin/view/host/formats/html.mjs');
   assert.equal(htmlFormat.kit, htmlKit);

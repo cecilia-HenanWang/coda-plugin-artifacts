@@ -63,13 +63,15 @@
 // - anchorFor(ids, documents)（收方案的格式要有）→ 助手给面板、要新开批注时的锚点 { anchor, label, location }（anchor、label、location 照批注线程的同名字段）。
 //   ids 是 propose 的 at：这种格式里指一处的写法（白板是元素编号，Markdown、网页是原文片段）。指不到时回答 { missing: [编号] }，
 //   或自己抛写明原因的 BufferError（原文出现多次这类 missing 说不清的）。报错里怎么叫这些东西由 labels.at、labels.atMany 给；
+// - wholePanel（可选）→ 面板挂在整份上的格式：新开的那条批注的锚 { anchor, label, location }。propose 不用给 at，给了也不看；没有它的格式照 anchorFor；
 // - panelGuide（可选，有 kit 时用）→ 面板写法的说明在哪：propose 收到写错的面板时接在原因后面；
 // - proposalHint(toolName)（可选，有 kit 时用）→ 批注的来信里多的一句：可以给一块能调的面板、用哪个工具、写法在哪；
 // - editHint → 知会（批注、提问）的最后一行，教 agent 用哪些工具改这类文件，一行字符串（白板：读写白板的工具名和 ifMatch 的用法）；
 //   提到工具名的适配器给函数 (toolName) => 字符串，工具名问适配层（host.toolName）要，不自己写死；不提工具名的给字符串。取用走 editHintOf。
 //   工具名要是清单生成的会话工具，test/skill.test.mjs 核对。
+// - typed → 人会打的扩展名（小写，含登记的那几个）：新建时认出是哪一种、去掉多打的，显示名字、找回换名字时也去掉（names.mjs）。
+//   每种都要有，列不列在「全部文件」里都一样；和视图侧格式说明的 typed 一致；
 // - home（可选）：「全部文件」这一页（home.mjs）要的，没有它的格式能打开但不列在这一页：
-//   - typed：人会打的扩展名（小写，含登记的那个），新建时去掉多打的，显示名字时也去掉（names.mjs）；和视图侧格式说明的 home.typed 一致；
 //   - headBytes、titleOf(text)：取标题只读文件开头这么多字节，text 是解成的文字（末尾可能断在半截）；没有标题回答 null，用文件名。
 //     和视图侧格式说明写在左上角的名字用同一份规则；
 //   - thumb(text)（可选）：整份文字 → 缩略图的几何，视图侧格式说明的 home.thumb 认得的一份数据：只有数和编号，个数封顶；画不出回答 null，空的回答 { blank: true }；

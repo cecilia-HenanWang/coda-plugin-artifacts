@@ -27,12 +27,12 @@
 | 外框要的 | 哪一层交 |
 | --- | --- |
 | 文件（`FileFacts`：名字、路径、要紧的话、最近改过的） | 协作层（现在经宿主的 `file` 能力，`facts.ts`） |
-| 版本（`versions`、`review`） | 协作层；「看那一版」怎么画归领域层 |
+| 版本（`versions`、`review`） | 协作层；「看那一版」怎么画归对象层 |
 | 批注的数、全部批注、线程 | 协作层 |
 | 面板的数、面板 | 协作层 |
-| 底边的工具、选中条、右键、看法 | 领域层 |
-| 批注标记看得见没有、怎么切（`marks`，右上那颗眼睛） | 领域层（标记画在内容上） |
-| 划了、点了空处（`motion.swiped`、`tapped`，只在 `surface: 'manual'`；`canvas` 只叫 `tapped`）、正在指（`motion.aside`）、框里按的 ⌘\（`toggleTucked`） | 领域层 |
+| 底边的工具、选中条、右键、看法 | 对象层 |
+| 批注标记看得见没有、怎么切（`marks`，右上那颗眼睛） | 对象层（标记画在内容上） |
+| 划了、点了空处（`motion.swiped`、`tapped`，只在 `surface: 'manual'`；`canvas` 只叫 `tapped`）、正在指（`motion.aside`）、框里按的 ⌘\（`toggleTucked`） | 对象层 |
 
 ## 放一颗按钮
 

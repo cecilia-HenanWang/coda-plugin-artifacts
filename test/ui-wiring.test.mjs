@@ -96,7 +96,7 @@ const delayed = () => {
 function page(options = {}) {
   const host = new Element('main');
   const opened = [];
-  const format = { name: 'markdown', extensions: ['.md'], words: { file: '文档' }, home: { create: true, typed: ['.md'] } };
+  const format = { name: 'markdown', extensions: ['.md'], typed: ['.md'], words: { file: '文档' }, home: { create: true } };
   const app = filesPage({
     container: host,
     phone: false,

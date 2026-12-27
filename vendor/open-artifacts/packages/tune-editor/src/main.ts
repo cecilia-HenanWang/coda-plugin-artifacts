@@ -22,8 +22,6 @@ const tell = (event: DeskEvent): void => watchers.forEach((watcher) => watcher(e
 const desk: Desk = {
   facts: () => current?.desk.facts() ?? null,
   send: (wish) => current?.desk.send(wish),
-  say: () => current?.desk.say(),
-  panel: () => current?.desk.panel(),
   picked: () => current?.desk.picked() ?? null,
   rect: () => current?.desk.rect() ?? null,
   restore: () => current?.desk.restore(),
@@ -44,8 +42,10 @@ const talk: TalkDesk = {
     return () => talkWatchers.delete(watcher);
   },
   toggle: (open) => current?.toggleTalk(open),
-  latest: () => current?.showLatestReply() ?? false,
-  hide: (hidden) => current?.hideMarks(hidden),
+  // 说的都是整份：开列表。
+  latest: () => false,
+  // 清单上没有批注的标记，外框不给那只眼睛。
+  hide() {},
 };
 
 function mount(container: HTMLElement, scope: string): () => void {

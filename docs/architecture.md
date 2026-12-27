@@ -4,7 +4,7 @@
 
 ## 1. 分层与依赖方向
 
-人和助手怎么一起改同一份东西，分**四层**：界面层、助手层、协作层、领域层。各层管什么见 [runtime.md](runtime.md) 第 1 节。下面的图按代码在哪个进程画，表里标出每一块属于哪一层。
+人和助手怎么一起改同一份东西，分**四层**：界面层、助手层、协作层、对象层。各层管什么见 [runtime.md](runtime.md) 第 1 节。下面的图按代码在哪个进程画，表里标出每一块属于哪一层。
 
 ```mermaid
 flowchart TB
@@ -72,9 +72,9 @@ flowchart TB
 | 界面层 | 同步的件 `plugin/view/host/link.mjs`、`keep-up.mjs` | 什么都不用：认纪元、拦下过期的事件，和「一头变了另一头追到最新」的循环 | 格式、拉的报的是什么、界面（module-api.md 第 9 节「跟上模块」） |
 | 界面层 | 参数页的浮窗 `plugin/view/float.html`、`plugin/view/host/float*.mjs`：另登记的一个视图，自己打开文件、自己接能力（[module-api.md](module-api.md) 第 18 节） | 参数文件的格式说明、能力、服务、桥 | 参数页那一页（只经模块传话）；编辑器内部 |
 | 界面层 | 外壳 `plugin/view/host/` 其余文件 | 格式说明、能力、服务、桥 | 编辑器内部；是哪种格式（只问格式说明） |
-| 助手层 | `lib/tools.mjs`（经协议操作和流）、`lib/text-tools.mjs`（文档、网页的读写）、`skills/` | 协作层、领域层 | 服务（不走 HTTP，直接调函数） |
-| 协作层 | `buffer`、`comments`（和 `items`、`ledger`）、`history`（和 `blobs`）、`runtime`、`proposals`、`changes`、`notice`、`seen` | 状态目录、工作目录里登记过的文件、领域层的适配器、宿主适配层 | 某一类文件里面有什么（只认文档路径） |
-| 领域层 | `lib/formats/`、`lib/proposal/kits/`、`lib/text/`、`lib/html/` | 打包的白板内核和 HTML 解析器、纯函数 | 谁改的、会话 |
+| 助手层 | `lib/tools.mjs`（经协议操作和流）、`lib/text-tools.mjs`（文档、网页的读写）、`skills/` | 协作层、对象层 | 服务（不走 HTTP，直接调函数） |
+| 协作层 | `buffer`、`comments`（和 `items`、`ledger`）、`history`（和 `blobs`）、`runtime`、`proposals`、`changes`、`notice`、`seen` | 状态目录、工作目录里登记过的文件、对象层的适配器、宿主适配层 | 某一类文件里面有什么（只认文档路径） |
+| 对象层 | `lib/formats/`、`lib/proposal/kits/`、`lib/text/`、`lib/html/` | 打包的白板内核和 HTML 解析器、纯函数 | 谁改的、会话 |
 | 层之间的门 | 服务 `lib/service.mjs`（files）、`boards.mjs`、`paste.mjs` | 缓冲层、批注、方案、提交 | 视图 |
 | 和平台的接缝 | `plugin/lib/host/` | `coda` 的模块接口（只在 `host/coda.mjs` 里） | 缓冲层、批注、格式等内核 |
 
@@ -96,7 +96,7 @@ flowchart TB
 
 缓冲层不认识白板的字段，所有和格式有关的事都经 `plugin/lib/formats/` 的适配器做。
 
-- **登记**：`formats/index.mjs` 的 `FORMATS` 数组列出全部适配器（`boardFormat`、`markdownFormat`、`htmlFormat`、`tuneFormat`；Markdown 的界面做到哪了见 [plan-markdown.md](plan-markdown.md)，网页见 [plan.md](plan.md) 第 2 节；`.tune` 参数文件和运行中的画面见 [module-api.md](module-api.md) 第 18 节）。`formatOf(path)` 按扩展名找；没有登记的扩展名抛 `not_board`。`files.mjs` 认不认一个文件只问它。
+- **登记**：`formats/index.mjs` 的 `FORMATS` 数组列出全部适配器（`boardFormat`、`markdownFormat`、`htmlFormat`、`tuneFormat`；Markdown 的界面做到哪了见 [plan-markdown.md](plan-markdown.md)，网页见 [plan.md](plan.md) 第 2 节；`.tune` 参数文件先收起来，还在表里，和运行中的画面一起见 [module-api.md](module-api.md) 第 18 节）。`formatOf(path)` 按扩展名找；没有登记的扩展名抛 `not_board`。`files.mjs` 认不认一个文件只问它。
 - **接口**（`formats/index.mjs` 文件头）：
 
 | 成员 | 作用 |
@@ -122,7 +122,7 @@ flowchart TB
 | `anchorSummary`（可选） | 批注列表里这一条锚着什么（白板：`ids`，Markdown、网页：`quote`） |
 | `wholeText`（可选） | 整份文字就是一个文档 `text/body`，助手用 `text@1` 读写 |
 | `home`（可选） | 「全部文件」要的（标题、缩略图、新文件）；没有它的格式人还打不开，不列在这一页，也不在「最近」里 |
-| `kit`、`anchorFor`、`proposalHint` | 可调面板：现成算法、在元素上新开批注的锚点、来信里提一句。没有 `kit` 的格式不收方案 |
+| `kit`、`anchorFor`、`wholePanel`、`proposalHint` | 可调面板：现成算法、在元素上新开批注的锚点（面板挂整份的格式给 `wholePanel`）、来信里提一句。没有 `kit` 的格式不收方案 |
 | `editHint` | 知会（批注、提问）的最后一行，教 agent 用哪些工具改这类文件：字符串，或提到工具名时写成 `(toolName) => 字符串`，工具名由宿主适配层的 `host.toolName` 给（`formats/index.mjs` 的 `editHintOf` 取用） |
 
 `labels.file` 还用在知会（「有人在<file>上…」）、版本恢复（「<file>已经和版本 N 一样」「<file>在版本 N 之后又变过」）和批注线程上限（「一块<file>最多…」）的文案里。

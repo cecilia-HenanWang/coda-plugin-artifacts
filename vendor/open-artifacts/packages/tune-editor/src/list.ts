@@ -7,7 +7,6 @@ import type { ParamValue } from '@openartifactsai/runtime';
 import { isComposingKey } from '@openartifactsai/ui/keys';
 import { readField } from './field.ts';
 import type { Status, StatusAct } from './status.ts';
-import type { Mark } from './talk.ts';
 
 export interface Row {
   name: string;
@@ -20,7 +19,6 @@ export interface Row {
   none?: boolean;
   /** 接着的画面没认出它。 */
   unread?: boolean;
-  mark?: Mark;
 }
 
 export interface Sheet {
@@ -29,7 +27,7 @@ export interface Sheet {
   rows: readonly Row[];
   /** 只能看。 */
   old: boolean;
-  /** 选中的、点到的那样东西由它们管的、开着的批注说的。 */
+  /** 选中的、点到的那样东西由它们管的。 */
   picked: ReadonlySet<string>;
   /** 没有行时写的话。 */
   empty: string;
@@ -41,7 +39,6 @@ export interface ListHost {
   pick(name: string): void;
   /** 点到的那一叠名字里换一个。 */
   name(at: number): void;
-  press(mark: Mark): void;
   /** 点了清单上空着的地方。 */
   blank(): void;
   say(text: string): void;
@@ -67,13 +64,7 @@ export interface List {
 
 export const wordOf = (value: ParamValue): string => (typeof value === 'boolean' ? (value ? '开' : '关') : String(value));
 
-interface Drawn { root: HTMLElement; name: HTMLElement; value: HTMLElement; mark: HTMLElement | null; look: string; marked: string }
-
-/** 行尾两种标记的样子（24×24 描边）。 */
-const MARKS = {
-  tune: '<path d="M4 8h8M18 8h2M4 16h2M12 16h8"/><circle cx="15" cy="8" r="2.500"/><circle cx="9" cy="16" r="2.500"/>',
-  talk: '<path d="M12 4.300c4.700 0 8.200 3.100 8.200 7.200s-3.500 7.200-8.200 7.200c-1.100 0-2.100-.2-3.100-.5L4.500 19.700l1.200-3.700c-1.200-1.200-1.900-2.800-1.900-4.500 0-4.100 3.500-7.200 8.200-7.200z"/>',
-};
+interface Drawn { root: HTMLElement; name: HTMLElement; value: HTMLElement; look: string }
 
 export function createList(container: HTMLElement, host: ListHost): List {
   const doc = container.ownerDocument;
@@ -203,32 +194,10 @@ export function createList(container: HTMLElement, host: ListHost): List {
     label.onclick = () => host.pick(name);
     const value = valueButton(name);
     root.append(label, value);
-    return { root, name: label, value, mark: null, look: '', marked: '' };
+    return { root, name: label, value, look: '' };
   }
 
-  function drawMark(row: Drawn, mark: Mark | undefined): void {
-    const marked = mark ? JSON.stringify(mark) : '';
-    if (marked === row.marked) return;
-    row.marked = marked;
-    row.mark?.remove();
-    row.mark = null;
-    if (!mark) return;
-    const button = el('button', `tn-mark${mark.fresh ? ' tn-fresh' : ''}${mark.kind === 'draft' ? ' tn-draft' : ''}${mark.done ? ' tn-done' : ''}`);
-    button.type = 'button';
-    button.dataset.mark = mark.thread;
-    // 外框认的两样：开着的卡片由这边自己收；点了开「调整」那一块。
-    button.dataset.caKeep = '';
-    if (mark.kind === 'tune') button.dataset.opens = 'tune';
-    button.setAttribute('aria-label', mark.label);
-    button.title = mark.label;
-    button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${mark.kind === 'tune' ? MARKS.tune : MARKS.talk}</svg>`;
-    button.onclick = () => host.press(mark);
-    row.root.append(button);
-    row.mark = button;
-  }
-
-  function drawRow(row: Drawn, { name, value, to, now, none, unread, mark }: Row, trying: boolean): void {
-    drawMark(row, mark);
+  function drawRow(row: Drawn, { name, value, to, now, none, unread }: Row, trying: boolean): void {
     const { old } = sheet;
     const picked = sheet.picked.has(name);
     const changed = to !== undefined;

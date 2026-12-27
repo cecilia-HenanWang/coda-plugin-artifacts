@@ -25,7 +25,7 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { mergePatch } from './buffer.mjs';
 import { BufferError } from './errors.mjs';
-import { readMeta, registeredFile, workspaceOf } from './files.mjs';
+import { locateFile, readMeta, registeredFile, workspaceOf } from './files.mjs';
 import { focusFor, MAX_SPOTS, sayOf } from './focus.mjs';
 import { boardFormat } from './formats/board.mjs';
 import { decodeDataUrl, elementForAgent, elementSummary as summary, isImageSource, isUploadSource, orderedIds, uploadSource } from './formats/board-elements.mjs';
@@ -45,17 +45,9 @@ import { oneLine } from './text.mjs';
 export { ARTIFACT_KIND, BOARD_KIND, TEXT_KIND };
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
-/** 面板写法的说明在哪（各格式适配器的 panelGuide）：写错时的回答末尾带上；认不出格式、或这种格式还没有说明为 undefined。 */
-const panelGuideOf = (file) => {
-  try {
-    return formatOf(file).panelGuide;
-  } catch {
-    return undefined;
-  }
-};
 /** 一块面板新开批注时最多指着几处。 */
 const MAX_AT = 50;
-/** propose 回答里链接旁边的话（技能 tune）。 */
+/** propose 回答里链接旁边的话。 */
 const LINK_NOTE = '把 PORT 换成开发服务器的端口，写进给人的回复；页面不在根路径时另加 &to=/路径。人第一次打开要在参数页点「允许」，你不能替人点';
 /** 连着这么多次因为别人在改没写成，就要助手停下来告诉人。 */
 const IMAGE_HINT = '图片的 src 要是图片的 data URL，不能写 read 给的摘要。改位置、大小、裁剪用 update，只给要改的字段，不带 src；换图才在 src 写新图片的 data URL';
@@ -146,6 +138,16 @@ export async function registerTools(host, { buffer, comments, proposals = propos
     for (const { version } of made) spans.push({ before: await stateAt(state, id, version - 1, history), after: await stateAt(state, id, version, history) });
     const now = (await buffer.snapshot(id)).documents;
     return reverted(spans, new Map(now.map(({ path, data }) => [path, data])));
+  };
+
+  /** 照 propose 的 at 新开一条批注：锚在哪。 */
+  const anchorOf = async (id, format, at) => {
+    const ids = [...new Set([at].flat())];
+    if (ids.length === 0 || ids.length > MAX_AT || !ids.every((one) => typeof one === 'string' && one !== '')) throw new BufferError('invalid', `at 应为一个${format.labels.at}或 1～${MAX_AT} 个${format.labels.atMany}`);
+    const { documents } = await buffer.snapshot(id, { checkDisk: true });
+    const anchor = format.anchorFor(ids, new Map(documents.map((doc) => [doc.path, doc.data])));
+    if (anchor.missing) throw new BufferError('not_found', `at 里的${format.labels.entity}不存在：${oneLine(anchor.missing.join('、'), 300)}。先读一下现在有哪些，什么都没记`);
+    return anchor;
   };
 
   // 面板是读批注时附带的：方案记录读不了只是这次不带，不让读批注失败。
@@ -277,11 +279,17 @@ export async function registerTools(host, { buffer, comments, proposals = propos
       const { thread, round } = parseItem(input.thread);
       return { file: meta.path, thread: await comments.agentResolve(meta.id, thread, round) };
     },
-    // 交出一块面板。先把能查的都查完（二选一、面板写法、格式收不收），再动账；回复、交办结果和面板在批注队列的同一个任务里落下。
+    // 交出一块面板。先把能查的都查完（格式收不收、二选一、面板写法），再动账；回复、交办结果和面板在批注队列的同一个任务里落下。
     // 不核对依据：读到的版本旧了也收，面板打开时按现在的样子算，别人改了什么由附带的告知说。
     async propose(input, session) {
       const { file, thread, at, say, proposalFile, computeFile, startFile, ...direct } = input;
-      if ((thread === undefined) === (at === undefined)) throw new BufferError('invalid', 'thread 和 at 要给一个、也只给一个：回一条批注用 thread，在元素上新开一条用 at');
+      // 要不要 at、挂在哪、写法说明在哪，都照真正会打开的那个文件的格式（链接指到哪算哪），不看给的名字。先只认出它：写法不对的，不登记、不载入。
+      const { path } = await locateFile(host, state, { session, path: file });
+      const format = formatOf(path);
+      if (!format.kit || !format.anchorFor) throw new BufferError('invalid', `${format.labels.file}这种文件还不支持可调的面板。要改就直接改，拿不准的在回复里问人`);
+      // 面板挂整份的格式：不用给 at，给了也不看。
+      const whole = format.wholePanel;
+      if (thread !== undefined ? at !== undefined : at === undefined && !whole) throw new BufferError('invalid', 'thread 和 at 要给一个、也只给一个：回一条批注用 thread，在元素上新开一条用 at');
       // 方案二选一：直接给，或给工作目录里试过的那份文件。读进来之后两条路一样，存的是内容。
       const given = Object.keys(direct).filter((key) => direct[key] !== undefined && direct[key] !== null);
       if (proposalFile !== undefined && given.length > 0) throw new BufferError('invalid', `方案二选一：给了 proposalFile 就不要再给 ${given.join('、')}`);
@@ -295,13 +303,11 @@ export async function registerTools(host, { buffer, comments, proposals = propos
         if (!(error instanceof BufferError)) throw error;
         // 试的时候带了 --compute、交的时候漏了 computeFile，光看核对的话像是控件写错了。
         const forgot = proposalFile !== undefined && rest.compute === undefined ? 'proposalFile 里没有 compute，单独写在 .js 里的另给 computeFile' : undefined;
-        const more = [forgot, panelGuideOf(file)].filter(Boolean);
+        const more = [forgot, format.panelGuide].filter(Boolean);
         if (more.length === 0) throw error;
         throw new BufferError(error.code, [error.message, ...more].join('。'));
       }
-      const meta = await fileOf(input, session);
-      const format = formatOf(meta.path);
-      if (!format.kit || !format.anchorFor) throw new BufferError('invalid', `${format.labels.file}这种文件还不支持可调的面板。要改就直接改，拿不准的在回复里问人`);
+      const meta = await fileOf({ file: path }, session);
       const text = say ?? panel.title;
       const readVersion = await runtime.wholeVersionOf(meta.id, session);
       const add = (where) => proposals.add(meta.id, { ...where, session, panel, readVersion, hold: true });
@@ -312,11 +318,7 @@ export async function registerTools(host, { buffer, comments, proposals = propos
         // 结果没登记的说明照给；改了面板重给、采纳仍归原来那一条的，没有要说的。
         result = { proposal: attached.id, thread: threadId, item: attached.item, ...(notice && attached.item === null ? { notice } : {}) };
       } else {
-        const ids = [...new Set([at].flat())];
-        if (ids.length === 0 || ids.length > MAX_AT || !ids.every((id) => typeof id === 'string' && id !== '')) throw new BufferError('invalid', `at 应为一个${format.labels.at}或 1～${MAX_AT} 个${format.labels.atMany}`);
-        const { documents } = await buffer.snapshot(meta.id, { checkDisk: true });
-        const anchor = format.anchorFor(ids, new Map(documents.map((doc) => [doc.path, doc.data])));
-        if (anchor.missing) throw new BufferError('not_found', `at 里的${format.labels.entity}不存在：${oneLine(anchor.missing.join('、'), 300)}。先读一下现在有哪些，什么都没记`);
+        const anchor = whole ?? await anchorOf(meta.id, format, at);
         const { thread: created, attached } = await comments.agentCreate(meta.id, { ...anchor, text }, { attach: ({ thread: threadId }) => add({ thread: threadId, item: null }) });
         result = { proposal: attached.id, thread: created.id, item: null };
       }

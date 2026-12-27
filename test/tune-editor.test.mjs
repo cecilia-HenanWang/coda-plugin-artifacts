@@ -9,7 +9,7 @@ const { readField } = await load('tune-editor/src/field');
 const { adoptionOf, changesBetween, ownChange, stands, startOf } = await load('tune-editor/src/changes');
 const { createTuneVersions, describeVersion, readOld } = await load('tune-editor/src/old-version');
 const { canPick, chosenPart, panelFor, picking, stillThere } = await load('tune-editor/src/pointing');
-const { anchorOf, keysOf, labelOf, readAnchor, sameKeys } = await load('tune-editor/src/anchors');
+const { aboutOf, keysOf } = await load('tune-editor/src/anchors');
 
 const live = (more) => ({ listening: true, problem: null, current: null, elsewhere: false, pending: [], allowed: [], pages: 0, trying: false, tryingBy: null, pickingBy: null, screens: [], unread: [], ...more });
 
@@ -74,16 +74,11 @@ test('在画面里选：登记过才能选；点到的东西还登记着才算�
   assert.equal(stillThere(nothing, live({})), null);
 });
 
-test('批注的锚：来回一样，认不出的当整份；指着同样几个参数就是同一处，不看先后和从哪点来', () => {
-  assert.equal(anchorOf({ keys: [] }), '');
-  assert.equal(anchorOf({ keys: [], from: '云' }), '', '没有参数归它管：说的是整份');
-  for (const one of [{ keys: ['a'] }, { keys: ['a', '名字 "带引号"'], from: '主角' }]) assert.deepEqual(readAnchor(anchorOf(one)), one);
-  for (const bad of ['', '{', 'null', '3', '{"keys":3}']) assert.deepEqual(keysOf(bad), [], bad);
-  assert.equal(sameKeys(anchorOf({ keys: ['a', 'b'], from: '主角' }), anchorOf({ keys: ['b', 'a'] })), true);
-  assert.equal(sameKeys(anchorOf({ keys: ['b', 'a'] }), anchorOf({ keys: ['a', 'b'] })), true);
-  assert.equal(sameKeys(anchorOf({ keys: ['a'] }), ''), false);
-  assert.equal(labelOf(''), '整份参数');
-  assert.equal(labelOf(anchorOf({ keys: ['a', 'b', 'c', 'd'] })), 'a、b、c 等 4 个');
+test('旧的行批注说的是哪几个参数：认不出的当整份', () => {
+  assert.deepEqual(keysOf({ location: { keys: ['a', '名字 "带引号"'], from: '主角' } }), ['a', '名字 "带引号"']);
+  for (const bad of [undefined, {}, { location: {} }, { location: { keys: 3 } }, { location: { keys: [] } }, { location: { keys: [1] } }]) assert.deepEqual([keysOf(bad), aboutOf(bad)], [[], null], JSON.stringify(bad));
+  assert.equal(aboutOf({ location: { keys: ['a', 'b', 'c', 'd'] } }), '说的是参数 a、b、c 等 4 个');
+  assert.ok(aboutOf({ location: { keys: ['长'.repeat(100)] } }).length <= 70);
 });
 
 test('旧版本和现在比：值不一样的、现在没有了的、那以后才有的', async () => {

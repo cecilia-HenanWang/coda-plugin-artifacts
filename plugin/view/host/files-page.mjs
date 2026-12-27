@@ -134,7 +134,6 @@ const onPhone = () => (window.coda?.platform ? window.coda.platform === 'ios' : 
 export function filesPage({ container, load, thumbs, plan, create, adopt, sample, lost, putBack, open, diagnose, failed = () => {}, pathOf = (text) => text.trim(), signal, phone = onPhone(), now = () => Date.now(), formats = FORMATS }) {
   const known = formats.filter((format) => format.home);
   const creatable = known.filter((format) => format.home.create);
-  const typed = known.map(({ name, extensions, home }) => ({ name, extensions, typed: home.typed }));
   const formatOf = (name) => known.find((format) => format.name === name);
   const stop = new AbortController();
   const ended = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
@@ -246,7 +245,7 @@ export function filesPage({ container, load, thumbs, plan, create, adopt, sample
   }
   function card(file) {
     const format = formatOf(file.format);
-    const stem = stemOf(format.home, file.path.split('/').pop());
+    const stem = stemOf(format, file.path.split('/').pop());
     return opener('ca-files-card', file, format, picture(file, format, true), el('span', { class: 'ca-files-name', text: file.title }),
       el('span', { class: 'ca-files-sub' }, folded(stem) !== folded(file.title) && el('span', { class: 'ca-files-path' }, el('span', { text: stem })), time(file)));
   }
@@ -436,19 +435,19 @@ export function filesPage({ container, load, thumbs, plan, create, adopt, sample
     return button;
   }
 
-  const openable = (path) => known.some((format) => format.extensions.some((end) => path.endsWith(end)));
+  const openable = (path, some = formats) => some.some((format) => format.extensions.some((end) => path.endsWith(end))); // 不列的格式写明了路径也打得开
   const opening = (path) => doing(`打开 ${path}`, '', () => open(path), { path });
-  /** 写明了目录的路径，搜到的里头却没有它（装依赖的目录、整个被忽略的目录不列）：最上面给一行直接打开。 */
+  /** 搜到了别的，却没有写明的这个路径：最上面给一行直接打开。要写了目录（装依赖的、整个被忽略的目录不列）；首页不列的格式怎么都搜不到，光一个文件名也给。 */
   const direct = (query, files) => {
     const path = pathOf(query).replace(/^(?:\.\/)+/, '');
-    return /[\\/]/.test(path) && openable(path) && !files.some((file) => folded(file.path) === folded(path) || path.endsWith(`/${file.path}`)) ? [opening(path)] : [];
+    return openable(path) && (/[\\/]/.test(path) || !openable(path, known)) && !files.some((file) => folded(file.path) === folded(path) || path.endsWith(`/${file.path}`)) ? [opening(path)] : [];
   };
 
   /** 没搜到时能做什么：指着的文件存在就打开它；新建成这个名字；不能建的路径照样让人打开试试。 */
   async function offers(query) {
     const wanted = creatable.filter((format) => !state.shown || format.name === state.shown);
     const seen = new Set();
-    const asked = wanted.map((format) => planName(query, format.name, typed)).filter(({ path }) => path && !seen.has(path) && seen.add(path));
+    const asked = wanted.map((format) => planName(query, format.name, formats)).filter(({ path, format }) => path && formatOf(format)?.home.create && !seen.has(path) && seen.add(path));
     const plans = await Promise.all(asked.map((one) => plan({ name: query, format: one.format }).then((answer) => ({ ...one, ...answer }), () => null)));
     const parts = plans.filter((one) => one?.path && !one.reason).map((one) => {
       const { words } = formatOf(one.format);
@@ -577,7 +576,7 @@ export function filesPage({ container, load, thumbs, plan, create, adopt, sample
     const update = () => {
       const version = ++revision;
       const text = name.value;
-      const literal = planName(text, mine.format, typed);
+      const literal = planName(text, mine.format, formats);
       show(literal);
       clearTimeout(timer);
       if (!literal.path) return;
@@ -622,7 +621,7 @@ export function filesPage({ container, load, thumbs, plan, create, adopt, sample
     for (const button of kinds) {
       button.addEventListener('click', () => {
         // 扩展名写明了是别的一种：换过去时一起去掉。
-        if (mine.plan.forced) name.value = stemOf(typed.find((one) => one.name === mine.plan.format), name.value.trim());
+        if (mine.plan.forced) name.value = stemOf(formats.find((one) => one.name === mine.plan.format), name.value.trim());
         mine.format = button.dataset.kind;
         update();
         name.focus({ preventScroll: true });

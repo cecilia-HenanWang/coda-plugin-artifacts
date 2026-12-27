@@ -310,20 +310,31 @@ test('清单照文件里的先后；助手新加的接在最后，重开照文�
 const last = (screen, event) => screen.events.filter((one) => one.event === event).at(-1)?.data;
 const post = (view, key, body) => ask(view.livePort, `/__tune/report?key=${key}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ applied: null, failed: null, tuned: true, hidden: false, missing: [], ...body }) });
 
-test('批注挂在参数上：编辑器拿到一个字符串，模块里存在 location 的 keys、from；整份的两边都是空的；信里念得出从哪点来', async (t) => {
+test('旧的行批注：当作整份上的列出来，回、改、处理、重开都不丢它说的是哪几个，能删；页面和助手都开不出新的', async (t) => {
   const view = await tuneView(t);
-  const [one, two] = [await view.open(), await view.open()];
-  const anchor = JSON.stringify({ keys: ['gravity', 'shake'], from: '主角' });
-  const made = await one.comments.create({ anchor, label: 'gravity、shake', location: {}, text: '太重' });
-  assert.equal(made.anchor, anchor);
-  const whole = await one.comments.create({ anchor: '', label: '整份参数', location: {}, text: '都看看' });
-  assert.equal(whole.anchor, '');
-  const stored = async (thread) => (await view.mock.invoke(kindOf('thread'), 'thread', { file: 'feel.tune', thread }, 's1')).thread;
-  assert.deepEqual((({ anchor: at, location }) => ({ at, location }))(await stored(made.id)), { at: '', location: { keys: ['gravity', 'shake'], from: '主角' } });
-  assert.deepEqual((await stored(whole.id)).location, {});
-  assert.deepEqual((await two.comments.list()).map((thread) => thread.anchor).sort(), ['', anchor].sort(), '另一页读到的一样');
-  const plain = await one.comments.reply(made.id, '再说一句');
-  assert.equal(plain.anchor, anchor, '回了一句，锚还在');
+  const old = { keys: ['gravity', 'shake'], from: '主角' };
+  const { thread: made } = await (await request(view.mock.services.get('files'), 'POST', `/files/${view.id}/comments/create`, { anchor: '', label: 'gravity、shake', location: old, text: '太重', session: 's1' })).json();
+  const page = await view.open();
+  const listed = async () => (await page.comments.list()).map(({ anchor, location, status }) => ({ anchor, location, status }));
+  assert.deepEqual(await listed(), [{ anchor: '', location: old, status: 'open' }]);
+  assert.equal((await page.comments.reply(made.id, '再说一句')).messages.length, 2);
+  await page.comments.edit(made.id, made.messages[0].id, '太重了');
+  await page.comments.setResolved(made.id, true);
+  assert.deepEqual(await listed(), [{ anchor: '', location: old, status: 'resolved' }]);
+  await page.comments.setResolved(made.id, false);
+  const ask = (operation, input) => view.mock.invoke(kindOf(operation), operation, { file: 'feel.tune', ...input }, 's1');
+  assert.deepEqual((await ask('threads', {})).threads.map((one) => one.keys), [old.keys], '助手也还读得到说的是哪几个');
+  await ask('reply', { thread: made.id, text: '改好了' });
+  await ask('resolve', { thread: made.id });
+  assert.deepEqual(await listed(), [{ anchor: '', location: old, status: 'resolved' }]);
+
+  // 旧页面的写法交来，也只记成整份的。
+  const fresh = await page.comments.create({ anchor: JSON.stringify(old), label: 'gravity、shake', location: old, text: '再来一条' });
+  assert.deepEqual([fresh.anchor, fresh.location], ['', {}]);
+  await view.propose({ at: ['gravity'] });
+  assert.deepEqual((await ask('threads', { status: 'all' })).threads.filter((one) => one.id !== made.id).map((one) => one.keys), [undefined, undefined]);
+  await page.comments.remove(made.id);
+  assert.equal((await listed()).length, 2);
 });
 
 test('在画面里选：点到的只告诉按的那一页；关掉那一页就不等了', async (t) => {

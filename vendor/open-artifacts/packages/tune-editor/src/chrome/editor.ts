@@ -18,8 +18,8 @@ export interface Facts {
   pick: 'none' | 'ready' | 'asking';
 }
 
-/** 选中的那几个：看旧版本时能恢复（`same`：和现在的一样，没有可恢复的）；平时能说一句，有面板的能打开。 */
-export type Picked = { old: true; same: boolean } | { old: false; panel: string | null };
+/** 看旧版本时选中的那一个：能恢复（`same`：和现在的一样，没有可恢复的）。平时选中的没有贴着的那一条。 */
+export interface Picked { same: boolean }
 
 /** `facts`：工具该是什么样变了；`moved`：选中的在屏幕上挪了地方；`changed`：这一页上的人刚改了一个值。 */
 export type DeskEvent = 'facts' | 'moved' | 'changed' | { say: string };
@@ -31,8 +31,6 @@ export interface Desk {
   picked(): Picked | null;
   rect(): Rect | null;
   restore(): void;
-  say(): void;
-  panel(): void;
   /** 把「调整」弹成浮窗；回答弹出去没有。 */
   popOut(): Promise<boolean>;
   /** 让位变了：正在弄的那一行挪进看得见的地方。 */

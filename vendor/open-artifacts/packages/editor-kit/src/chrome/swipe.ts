@@ -29,7 +29,7 @@ export type SwipeEvent =
   | { type: 'down' | 'move'; id: string; x: number; y: number; t: number }
   /** `tap`：除了没动过以外，够得上「点了空处」的那几条它都占着（时长、选区、点的地方）。 */
   | { type: 'up'; id: string; x: number; y: number; t: number; tap?: boolean }
-  /** 手指划过了（自己看手指的领域层直接这样报）；点了一下空处。 */
+  /** 手指划过了（自己看手指的对象层直接这样报）；点了一下空处。 */
   | { type: 'swiped' | 'tapped'; t: number }
   | { type: 'hold'; held: boolean; t: number }
   | { type: 'tick'; t: number };

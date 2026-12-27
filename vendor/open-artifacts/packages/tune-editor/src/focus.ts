@@ -6,7 +6,12 @@
 import { createPointed, RING_GAP } from '@openartifactsai/editor-kit/focus';
 import type { Rect } from '@openartifactsai/editor-kit/chrome';
 import type { FocusCapability, JsonRecord, Sight } from '@openartifactsai/runtime';
-import type { ParamAnchor } from './anchors.ts';
+
+export interface Selected {
+  keys: readonly string[];
+  /** 从画面里的哪样东西点过来的：画面自己起的名字。 */
+  from?: string;
+}
 
 export interface FocusOptions {
   focus: FocusCapability;
@@ -15,8 +20,8 @@ export interface FocusOptions {
   page: HTMLElement;
   /** 眼前露着的几个，从上到下。 */
   seen(): readonly string[];
-  /** 选着的，或开着的批注说的。 */
-  selected(): ParamAnchor;
+  /** 选着的。 */
+  selected(): Selected;
   /** 清单是哪一版；手上有还没存好的是 `null`。 */
   version(): number | null;
   /** 看着哪一个旧版本；没在看是 `null`。 */

@@ -10,8 +10,8 @@
 // - icon：首页列表里的图标，24×24 的一条线（svg path 的 d）；
 // - words：{ file（叫法）, one（「这块白板」） }；
 // - nameOf(path, title)：栏上的名字；titleOf(event)：快照、change 事件里的标题，和标题无关的事件回答 undefined；
+// - typed：人会打的扩展名（小写，含登记的那几个），和适配器的 typed 一致；每种都要有，列不列在「全部文件」里都一样；
 // - home（可选）：「全部文件」这一页（files-page.mjs）要的，没有它就不列在那一页，也不列进「最近改过的」：
-//   - typed：人会打的扩展名（小写，含登记的那个），和适配器的 home.typed 一致；
 //   - label（可选）：这一种在那一页上叫什么（切换、段名），不给就是 words.file；
 //   - look：一段里怎么摆，'cards'（缩略图）或 'rows'（文字行）；
 //   - thumb(data, { small }) → SVG（可选）：画模块算好的缩略图（适配器的 home.thumb）；art() → SVG（可选）：没有缩略图的格式固定的小图。都没有就用 icon；

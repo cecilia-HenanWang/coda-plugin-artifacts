@@ -84,7 +84,8 @@ export function offerPanels({ scope, host, panels, capability, comments, shelf, 
     for (const listener of [...changed]) listener();
   };
   const threads = (): readonly CommentThread[] => comments.store.getState().threads;
-  const keysAt = (thread: string): readonly string[] => keysOf(threads().find((one) => one.id === thread)?.anchor ?? shelf()?.panels.find((one) => one.thread === thread)?.anchor ?? '');
+  /** 以前交在行上的面板归哪几个参数；挂整份的是空的。 */
+  const keysAt = (thread: string | undefined): readonly string[] => keysOf(threads().find((one) => one.id === thread));
   const proposalOf: DockSource['proposal'] = (id) => host.list().find((one) => one.id === id);
 
   const open = (id: string): DockPanel | null => {
@@ -145,7 +146,7 @@ export function offerPanels({ scope, host, panels, capability, comments, shelf, 
         if (thread) comments.show(thread);
       },
       avoid(id) {
-        const box = keysAt(proposalOf(id)?.thread ?? '').map(rectOf).find((one) => one !== null);
+        const box = keysAt(proposalOf(id)?.thread).map(rectOf).find((one) => one !== null);
         return box ? { x: box.x, y: box.y, w: box.width, h: box.height } : null;
       },
       unsure,

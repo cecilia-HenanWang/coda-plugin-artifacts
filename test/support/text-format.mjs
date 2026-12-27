@@ -8,6 +8,7 @@ export const TEXT_PATH = 'text/body';
 export const textFormat = Object.freeze({
   name: 'text',
   extensions: ['.fake.txt'],
+  typed: ['.fake.txt'],
   labels: { file: '文本', entity: '段落', persistedPaths: TEXT_PATH, at: '位置', atMany: '位置' },
   limits: { entities: 1000, documentBytes: 1_048_576 },
   isPath: (path) => path === TEXT_PATH,

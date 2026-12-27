@@ -139,7 +139,7 @@ const ask = async (route, body) => {
   if (!response.ok) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
   return answer;
 };
-const plain = { ...FORMATS[1], name: 'plain', extensions: ['.note'], words: { file: '便笺', one: '这张便笺' }, home: { typed: ['.note'], look: 'rows', create: true } };
+const plain = { ...FORMATS[1], name: 'plain', extensions: ['.note'], typed: ['.note'], words: { file: '便笺', one: '这张便笺' }, home: { look: 'rows', create: true } };
 window.page = filesPage({
   container: document.getElementById('here'), phone: location.hash.includes('phone'), formats: three ? [...FORMATS, plain] : FORMATS,
   load: (body) => ask('files', body), thumbs: (paths) => ask('thumbs', { paths }), plan: (body) => ask('new', { ...body, dry: true }), create: (body) => ask('new', body),
@@ -443,7 +443,7 @@ async function steps() {
     await tab.close();
   });
   await step('多登记一种格式：不改这一页就有它的段、小图和新建；三种以上最上面有「最近」', async () => {
-    const off = registerFormat({ name: 'plain', extensions: ['.note'], labels: { file: '便笺' }, home: { typed: ['.note'], headBytes: 100, titleOf: (text) => text.split('\n')[0] || null, blank: (title) => `${title}\n` } });
+    const off = registerFormat({ name: 'plain', extensions: ['.note'], typed: ['.note'], labels: { file: '便笺' }, home: { headBytes: 100, titleOf: (text) => text.split('\n')[0] || null, blank: (title) => `${title}\n` } });
     try {
       await writeFile(join(workspace, '想法.note'), '第一行就是标题\n');
       tab = await start({ width: 320, height: 680, hash: 'three' });
@@ -460,18 +460,27 @@ async function steps() {
       await tab.close();
     }
   });
-  await step('参数文件：这一段叫「参数」，文字行、文件名当名字；新建里没有它，打它的名字说不能建', async () => {
-    await fill({ '路线图.board.json': FILES['画布.json.board.json'], 'game/feel.tune': '{"gravity":1800}\n' });
+  await step('参数文件不列：首页没有这一段，搜不到，贴它的路径打得开；新建里没有它，打它的名字说不能建', async () => {
+    await fill({ '路线图.board.json': FILES['画布.json.board.json'], 'game/feel.tune': '{"gravity":1800}\n', 'game/feel.md': '# 手感\n', '跳.tune': '{"height":3}\n', '跳.tune.md': '# 跳多高\n' });
     tab = await start({ width: 320, height: 680 });
-    assert.deepEqual(await tab.all('.ca-files-kinds button'), ['全部', '白板', '参数']);
-    assert.deepEqual((await tab.all('[data-section="tune"] h2, [data-section="tune"] .ca-files-name, [data-section="tune"] .ca-files-path')).map((one) => one.replace(/\n/g, '')), ['参数1', 'feel', 'game/feel.tune']);
+    assert.deepEqual(await tab.all('.ca-files-kinds button'), ['全部', '白板', '文档']);
+    assert.deepEqual(await tab.evaluate(`[...document.querySelectorAll('[data-path]')].map((one) => one.dataset.path).sort()`), ['game/feel.md', '路线图.board.json', '跳.tune.md']);
+    await tab.fill(FIND, '跳.tune');
+    await until('搜到了别的，写全了的参数文件也给一行打开它，排最前', async () => (await tab.evaluate(`[...document.querySelectorAll('[data-path]')].map((one) => one.dataset.path).join()`)) === '跳.tune,跳.tune.md');
+    await tab.fill(FIND, 'feel');
+    await until('搜到的只有文档', async () => (await tab.evaluate(`[...document.querySelectorAll('[data-path]')].map((one) => one.dataset.path).join()`)) === 'game/feel.md');
+    await tab.fill(FIND, 'game/feel.tune');
+    await until('贴路径给一行打开它', async () => await tab.evaluate(`Boolean(document.querySelector('[data-path="game/feel.tune"]'))`));
+    await tab.tap('[data-path="game/feel.tune"]');
+    assert.equal(await tab.opened(1), 'game/feel.tune');
     await tab.tap('.ca-files-new');
     assert.deepEqual(await tab.all('.ca-files-layer [data-kind]'), ['白板', '文档']);
     await tab.fill(NAME, 'x.tune');
     await until('说不能新建', async () => (await tab.all(SAYS))[0] === '不能新建参数文件');
-    await tab.evaluate(`document.querySelector('${NAME}').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-    await tab.tap('[data-path="game/feel.tune"]');
-    assert.equal(await tab.opened(1), 'game/feel.tune');
+    await tab.key('Enter');
+    await tab.tap('.ca-files-layer [data-kind="markdown"]');
+    await until('换成文档，去掉打的扩展名', async () => (await tab.all(SAYS))[0] === '存成 x.md');
+    assert.deepEqual([await has('x.tune'), await has('x.md'), await has('x.tune.md')], [null, null, null]);
     assert.deepEqual(tab.problems, []);
     await tab.close();
   });
@@ -536,9 +545,9 @@ async function steps() {
       handler = world.handler;
       tab = await start(view);
       await until('有这一段', async () => (await tab.all(LOST)).length === 1);
-      assert.deepEqual([(await tab.all(LOST))[0].replace(/\s+/g, ' '), await rows(tab)], ['找回 5 没提交就归档的', []]);
+      assert.deepEqual([(await tab.all(LOST))[0].replace(/\s+/g, ' '), await rows(tab)], ['找回 4 没提交就归档的', []]);
       await tab.tap(LOST);
-      assert.deepEqual((await rows(tab)).sort(), ['草图|草图.board.json|还剩 2 天|放回来', '会议记录|那里已经有同名文件|一直留着|换个名字放', '发布计划|旧/计划.md|还剩 2 天|放回来', '竞品对比|看过.md|还剩 2 天|放回来', '手感|手感.tune|还剩 2 天|放回来'].sort());
+      assert.deepEqual((await rows(tab)).sort(), ['草图|草图.board.json|还剩 2 天|放回来', '会议记录|那里已经有同名文件|一直留着|换个名字放', '发布计划|旧/计划.md|还剩 2 天|放回来', '竞品对比|看过.md|还剩 2 天|放回来'].sort());
       assert.equal((await tab.all('.ca-files-losts .ca-files-hint')).join(), '放回来的是在 Artifacts 里最后看到的样子，批注和版本都在。');
       const act = (title) => tab.tap(`.ca-files-lost button[aria-label$="：${title}"]`);
       const row = async (title) => (await rows(tab)).find((one) => one.startsWith(`${title}|`));
@@ -560,7 +569,7 @@ async function steps() {
       await until('只看过的也放回来了', async () => (await row('竞品对比')) === '竞品对比|看过.md|放回来了|打开');
       await until('上面三份都有了，问的都有了回答', () => tab.evaluate(`['旧/计划.md', 'docs/会议 2.md', '看过.md'].every((path) => document.querySelector('.ca-files-row[data-path="' + path + '"]')) && did.asked.length === did.answered.length`));
       assert.equal(await has('看过.md'), '# 竞品对比\n\n助手写好的。\n');
-      assert.equal((await tab.all(LOST))[0].replace(/\s+/g, ' '), '找回 2 没提交就归档的');
+      assert.equal((await tab.all(LOST))[0].replace(/\s+/g, ' '), '找回 1 没提交就归档的');
       world.clock.now += 3 * 86_400_000; // 要在列表都问完以后：晚到的一份里没有这一行了，正要点的就没了
       await world.tidy();
       await act('草图');
@@ -594,7 +603,7 @@ async function steps() {
   await step('一个文件都没有：两个新建、看一块示例', async () => {
     await fill({});
     tab = await start({ width: 320, height: 680 });
-    assert.deepEqual(await tab.all('.ca-files-zero p, .ca-files-zero button'), ['这里还没有白板、文档、网页和参数文件', '新建白板', '新建文档', '看一块示例', '连接和诊断']);
+    assert.deepEqual(await tab.all('.ca-files-zero p, .ca-files-zero button'), ['这里还没有白板、文档和网页', '新建白板', '新建文档', '看一块示例', '连接和诊断']);
     await tab.tap('[data-create="markdown"]');
     assert.deepEqual(await tab.all('.ca-files-layer .ca-files-on'), ['文档']);
     await tab.evaluate(`document.querySelector('${NAME}').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);

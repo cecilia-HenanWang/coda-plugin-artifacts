@@ -53,6 +53,19 @@ test('/files 里的网页：标题只看开头，构建产物收着，不能新�
   assert.equal((await ask('/new', { name: 'x.html', format: 'markdown', dry: true })).body.reason, '不能新建网页');
 });
 
+test('/new：打了参数文件的扩展名说不能新建，不当成名字的一部分去建别的', async () => {
+  const { ask, workspace } = await start();
+  for (const name of ['x.tune', 'X.TUNE', 'x.md.tune']) {
+    for (const format of ['board', 'markdown']) {
+      assert.deepEqual((await ask('/new', { name, format, dry: true })).body, { format: 'tune', forced: true, path: null, exists: false, reason: '不能新建参数文件' }, name);
+      const made = await ask('/new', { name, format });
+      assert.deepEqual([made.status, made.body.error], [400, { code: 'invalid', message: '不能新建参数文件' }], name);
+    }
+  }
+  assert.equal((await ask('/new', { name: 'x', format: 'tune' })).body.error.code, 'invalid');
+  assert.deepEqual(await readdir(workspace), []);
+});
+
 test('/files 按格式分段：标题、时间、收起来的另放；读不出标题的用文件名', async () => {
   const { ask, put: add } = await start();
   await add('图.board.json', board('  架构图.json '), T0 + 3 * DAY);

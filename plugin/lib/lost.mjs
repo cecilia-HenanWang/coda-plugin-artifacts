@@ -6,7 +6,7 @@
 // - 原来的目录是不是真的收走了只问 gone.mjs；它说不准的只列、能放回，不起算、不清。
 // - 接走、放回来、清掉按记录排同一个队（turns.mjs 的 inLine）；轮到清时重新核对一遍，先改名挪走再删。
 import { randomBytes } from 'node:crypto';
-import { mkdir, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { forgetLinks } from './blobs.mjs';
@@ -18,7 +18,7 @@ import { formatOf } from './formats/index.mjs';
 import { takenAway } from './gone.mjs';
 import { forgetHistory, stateAt } from './history.mjs';
 import { placeNew } from './home.mjs';
-import { folded, stemOf } from './names.mjs';
+import { stemOf } from './names.mjs';
 import { inLine, swapIn, writeIn } from './turns.mjs';
 
 const DAY = 86_400_000;
@@ -27,11 +27,13 @@ export const KEEP_DAYS = 30;
 /** 要清的先挪到这里再删；在里面的都是定了要清的，断在半路下次接着删。 */
 export const REMOVING_DIR = 'removing';
 const SHOWN = 50;
+const NAMES = 1000; // 换名字最多数到这里
 const PATHS_AT_ONCE = 200; // 一条 git 命令问这么多个路径
 
 const absent = (error) => (error.code === 'ENOENT' ? null : Promise.reject(error));
 const isGone = (path) => stat(path).then(() => false, (error) => error.code === 'ENOENT');
 const nfc = (path) => path.normalize('NFC');
+const noFolder = (error) => Promise.reject(new BufferError('unavailable', `原来的文件夹建不了（${error.code ?? error.message}）`));
 
 // 仓库或人自己的设置会改 git log 的回答：头一次提交不给看、合并换个写法、路径从子目录数。都定死。
 const PLAIN_LOG = ['log.showRoot=true', 'log.diffMerges=separate', 'diff.relative=false'].flatMap((one) => ['-c', one]);
@@ -78,11 +80,8 @@ const within = (one, other) => {
   return theirs.history.carried.some((line) => line.from.file === one.meta.id) && passes(mine, theirs) && theirs.history.versions.some(({ entries }) => entries[0].b === last);
 };
 
-/** 文件夹 `dir` 里有没有叫这个名字的（文件、文件夹、链接都算）：回答一个问名字的函数。不看磁盘自己分不分大小写。 */
-export async function namesIn(dir) {
-  const names = new Set((await readdir(dir)).map(folded));
-  return (name) => names.has(folded(name));
-}
+/** 这个路径占没占着：文件、文件夹、断了的链接都算。只问磁盘，名字算不算同一个（大小写、重音）由它说了算，这里不比。 */
+const occupied = (path) => lstat(path).then(() => true, absent).then(Boolean);
 
 /** 起算以后还剩几天；到期了为 0，没起算为 null。 */
 const daysLeft = ({ goneSince }, now) => {
@@ -138,8 +137,9 @@ export function createLost({ host, state, buffer, now = Date.now, git = runGit, 
   /** 最后的样子里列的时候要用的：{ title（和列文件时一个算法，读不出用文件名）, empty（没有内容可找回） }，记在 facts 上。 */
   async function lookOf({ meta, facts }) {
     if (facts.title === undefined) {
-      const { home } = formatOf(meta.path);
-      const stem = stemOf(home, basename(meta.path));
+      const format = formatOf(meta.path);
+      const { home } = format;
+      const stem = stemOf(format, basename(meta.path));
       const text = await textOf(meta).catch(() => null);
       // 一个字都没有、新建出来没动过、一个元素都没有的白板。留过批注、改过的不算：那些还在记录里。
       facts.empty = !facts.worth && text !== null && (text.trim() === '' || text === home.blank?.(stem) || home.thumb?.(text)?.blank === true);
@@ -154,12 +154,12 @@ export function createLost({ host, state, buffer, now = Date.now, git = runGit, 
     return (await each(ids, (id) => readMeta(state, id).catch(() => null))).filter((meta) => meta?.project?.id === project.id);
   };
 
-  /** 在 `checkout` 看来没了的：{ meta, facts }。原来的目录没了、有最后的样子（只打开看过的也有）、Git 里从来没有过。`committed`：查到提交过的那几份的编号，Git 问不出来为 null。 */
+  /** 在 `checkout` 看来没了的：{ meta, facts }。原来的目录没了、有最后的样子（只打开看过的也有）、Git 里从来没有过。列不列另说（list）。`committed`：查到提交过的那几份的编号，Git 问不出来为 null。 */
   async function goneFrom(checkout, metas) {
     const others = metas.filter((meta) => meta.checkout !== checkout);
     const dirs = [...new Set(others.map((meta) => meta.checkout))];
     const gone = new Set((await each(dirs, async (dir) => (await isGone(dir)) && dir)).filter(Boolean));
-    const mine = others.filter((meta) => gone.has(meta.checkout) && formatOf(meta.path).home);
+    const mine = others.filter((meta) => gone.has(meta.checkout));
     const committed = mine.length > 0 ? await committedOf(checkout, mine, git) : null;
     const lost = await each(mine.filter((meta) => !committed?.has(meta.id)), async (meta) => {
       const one = { meta, facts: await factsOf(meta) };
@@ -234,33 +234,43 @@ export function createLost({ host, state, buffer, now = Date.now, git = runGit, 
   }
   let tidying = Promise.resolve();
 
-  /** 在 `parent` 里头一个没被占的名字：`名字 2`、`名字 3`……`has` 说有了的（namesIn）、在这里留过批注或版本的都算占着。`again`：原来的名字不试了。 */
-  async function freeName(checkout, parent, format, name, again, has) {
-    const stem = stemOf(format.home, name);
-    for (let n = again ? 2 : 1; ; n += 1) {
-      const next = n === 1 ? name : `${stem} ${n}${name.slice(stem.length)}`;
-      if (has(next)) continue;
-      const path = join(parent, next);
-      const facts = await readMeta(state, fileIdOf(checkout, path.slice(checkout.length + 1))).then(factsOf, () => null);
-      if (!facts || !hasOwn(facts.book)) return path;
+  /** 放文件的那个文件夹现在在哪（真实路径），还没有为 null；经链接出了工作目录的抛错。 */
+  async function folderAt(checkout, path) {
+    const dir = dirname(join(checkout, path));
+    for (let at = dir; ; at = dirname(at)) {
+      const real = await realpath(at).catch(absent).catch(noFolder);
+      if (real === null) continue;
+      if (!inside(checkout, real)) throw new BufferError('outside_workspace', '原来的文件夹现在通到工作目录外面');
+      return at === dir ? real : null;
     }
   }
 
-  /** 放文件的那个文件夹（真实路径），没有就建；经链接出了工作目录的不放。 */
+  /** 同上，没有就建。 */
   async function folderFor(checkout, path) {
-    const outside = new BufferError('outside_workspace', '原来的文件夹现在通到工作目录外面');
-    const failed = (error) => Promise.reject(new BufferError('unavailable', `原来的文件夹建不了（${error.code ?? error.message}）`));
-    const dir = dirname(join(checkout, path));
-    for (let at = dir; ; at = dirname(at)) {
-      const real = await realpath(at).catch(absent).catch(failed);
-      if (real === null) continue;
-      if (!inside(checkout, real)) throw outside;
-      break;
+    await folderAt(checkout, path);
+    await mkdir(dirname(join(checkout, path)), { recursive: true }).catch(noFolder);
+    return await folderAt(checkout, path) ?? noFolder({ code: 'ENOENT' });
+  }
+
+  /**
+   * 放一个新文件，不覆盖：`parent` 里原来的名字，占着就 `名字 2`、`名字 3`……在这里留过批注或版本的名字也不用。`again`：原来的名字不试了。
+   * 回答放在哪；要用原来的名字、那里却有了的为 null。一个名字只试一次，写的那一刻才被占的也往下数。
+   */
+  async function placeIn(checkout, parent, format, name, text, again) {
+    const stem = stemOf(format, name);
+    for (let n = again ? 2 : 1; n <= NAMES; n += 1) {
+      const path = join(parent, n === 1 ? name : `${stem} ${n}${name.slice(stem.length)}`);
+      if (!(await occupied(path))) {
+        const facts = await readMeta(state, fileIdOf(checkout, path.slice(checkout.length + 1))).then(factsOf, () => null);
+        if (facts && hasOwn(facts.book)) continue;
+        await step('file');
+        const placed = await placeNew(path, text).then(() => true, (error) => (error.code === 'EEXIST' ? false : Promise.reject(error)));
+        if (placed) return path;
+        if (!(await occupied(path))) throw new BufferError('unavailable', '没有放成：磁盘先后说得不一样，再试一次');
+      }
+      if (n === 1) return null;
     }
-    await mkdir(dir, { recursive: true }).catch(failed);
-    const real = await realpath(dir);
-    if (!inside(checkout, real)) throw outside;
-    return real;
+    throw new BufferError('unavailable', '没有放成：同名的太多了');
   }
 
   /** 放回来的一下（putBack），同一份一下一下来。 */
@@ -279,17 +289,10 @@ export function createLost({ host, state, buffer, now = Date.now, git = runGit, 
       const text = await textOf(meta);
       if (text === null) throw new BufferError('not_found', '记录里没有它的内容');
       const parent = await folderFor(checkout, meta.path);
-      const name = basename(meta.path);
-      for (;;) {
-        const has = await namesIn(parent);
-        if (!again && has(name)) return { answer: { taken: true } };
-        const path = await freeName(checkout, parent, format, name, again, has);
-        await step('file');
-        const error = await placeNew(path, text).then(() => null, (reason) => reason);
-        if (error === null) return { path, format, marks, placed: await stat(path) };
-        if (error.code === 'EEXIST') continue; // 这一刻刚被别处建出来的：不覆盖，重新看
-        throw error instanceof BufferError ? error : new BufferError('unavailable', error.code === 'ENAMETOOLONG' ? '文件名太长了' : `写不进去（${error.code ?? error.message}）`);
-      }
+      const path = await placeIn(checkout, parent, format, basename(meta.path), text, again).catch((error) => {
+        throw error instanceof BufferError || !error.code ? error : new BufferError('unavailable', error.code === 'ENAMETOOLONG' ? '文件名太长了' : `写不进去（${error.code}）`);
+      });
+      return path === null ? { answer: { taken: true } } : { path, format, marks, placed: await stat(path) };
     });
     if (put.answer) return put.answer;
     const { path, format, marks, placed } = put;
@@ -313,14 +316,16 @@ export function createLost({ host, state, buffer, now = Date.now, git = runGit, 
       const { checkout, project } = await workspaceOf(host, session);
       const metas = await metasOf(project);
       const { lost, committed } = await goneFrom(checkout, metas);
-      const able = await each(lost, async (one) => {
+      // 「全部文件」不列的格式这里也不列；日子照算，到期照清，拿着编号来的照样放回。
+      const able = await each(lost.filter(({ meta }) => formatOf(meta.path).home), async (one) => {
         const left = committed && await takenAway(state, one.meta) ? daysLeft(one.meta, now()) ?? KEEP_DAYS : null;
         return left !== 0 && !(await heldBy(one, metas)) && !(await lookOf(one)).empty && { ...one, left };
       });
       const rows = apart(able.filter(Boolean)).sort(({ facts: a, meta: { id } }, { facts: b, meta }) => (a.at < b.at ? 1 : a.at > b.at ? -1 : id < meta.id ? -1 : 1));
       const files = await each(rows.slice(0, SHOWN), async ({ meta: { id, path }, facts: { title, at }, left }) => {
-        const has = await namesIn(dirname(join(checkout, path))).catch(() => () => false); // 没有那个文件夹
-        return { id, path, format: formatOf(path).name, title, at, left, ...(has(basename(path)) && { taken: true }) };
+        // 文件夹还没有、在外面、看不了的，不说有同名的：点了由 putBack 说清楚。
+        const taken = await folderAt(checkout, path).then((dir) => dir !== null && occupied(join(dir, basename(path)))).catch(() => false);
+        return { id, path, format: formatOf(path).name, title, at, left, ...(taken && { taken }) };
       });
       tidying = tidying.then(() => tidy(checkout, project, metas, lost, committed)).catch((error) => console.warn(`找回没收拾好：${error.stack ?? error.message}`));
       return { files, total: rows.length };
