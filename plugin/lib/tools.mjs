@@ -311,6 +311,7 @@ export async function registerTools(host, { buffer, comments, proposals = propos
         throw new BufferError(error.code, [error.message, ...more].join('。'));
       }
       const meta = await fileOf({ file: join(checkout, path) }, session);
+      if (meta.checkout !== checkout) throw new BufferError('outside_workspace', '会话的工作目录刚换过，这个文件不在原来认出的那个里。再交一次'); // 换到上一层目录的，绝对路径还在里面，打开不报
       const text = say ?? panel.title;
       const readVersion = await runtime.wholeVersionOf(meta.id, session);
       const add = (where) => proposals.add(meta.id, { ...where, session, panel, readVersion, hold: true });

@@ -43,6 +43,9 @@ export function fitted(report) {
   return cut;
 }
 
+/** 编辑器说的「正看着哪、选着什么」照给模块的样子写；`version`：是照哪一版说的，不是整数就不带。 */
+const told = ({ seeing = null, selected = null, old = false, trying = null }, version) => ({ ...(Number.isInteger(version) ? { version } : {}), ...(old ? { old: true } : {}), ...(trying === null ? {} : { trying }), ...fitted({ seeing, selected }) });
+
 /**
  * `view`：这个画面的编号，和事件流带的是同一个；`link`：认纪元的那一处；`recipients`：会话叫什么从它的清单里找；`page`、`coda`、`limit`：测试注入。
  * 回答 { capability, take(event), close() }。
@@ -105,10 +108,7 @@ export function connectFocus({ id, view, session, link = createLink(), recipient
       }
     });
   };
-  const report = () => {
-    const { seeing, selected, old, trying } = last;
-    return { visible: visible(), seeing, selected, ...(old ? { old: true } : {}), ...(trying === null ? {} : { trying }), ...(blank === null ? {} : { blank }), ...(at === null ? {} : { version: at }) };
-  };
+  const report = () => ({ visible: visible(), ...told(last, at), ...(blank === null ? {} : { blank }) });
   // 重连、换了纪元重报一次：模块可能换过进程。要在 push 听见之前排上，由它等停手。
   link.on(() => {
     met = true;
@@ -124,7 +124,7 @@ export function connectFocus({ id, view, session, link = createLink(), recipient
       if (key === null || key === sent) return sent;
       sent = null; // 没听到准话，也可能收下了：人又变回上次报成的那样时照样要报
       count += 1;
-      return call(base, { view, n: count, session, idle: Math.round(performance.now() - changedAt), ...report(), ...fitted({ seeing: last.seeing, selected: last.selected }) }, { signal: to }).then(() => key);
+      return call(base, { view, n: count, session, idle: Math.round(performance.now() - changedAt), ...report() }, { signal: to }).then(() => key);
     },
     landed: (key) => {
       sent = key;
@@ -201,8 +201,7 @@ export function connectFocus({ id, view, session, link = createLink(), recipient
     now() {
       const seen = look?.() ?? null;
       if (!seen) return null;
-      const { seeing = null, selected = null, old = false, trying = null } = seen;
-      return { ...(Number.isInteger(seen.at) ? { version: seen.at } : {}), ...(old ? { old: true } : {}), ...(trying === null ? {} : { trying }), ...fitted({ seeing, selected }) };
+      return told(seen, seen.at);
     },
     capability: {
       watch(provide) {

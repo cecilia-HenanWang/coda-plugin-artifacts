@@ -6,20 +6,20 @@
 // - 坏了的当没有，下次整份重写；v 不认识的（以后的版本写的）也当没有，但不写，免得降级时毁掉；一时读不出的报 unavailable，不写。
 // - 单独一个文件：和批注、版本、方案放在一起的话，人拨一下就会让接续作废（carry.mjs 的 marksOf）。
 // 里面是人在网页里填的，是明文；不进版本记录，不进诊断。
-import { readFile } from 'node:fs/promises';
+import { copyFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BufferError } from './errors.mjs';
 import { fileDir, readMeta, writeAtomic } from './files.mjs';
 import { formatOf } from './formats/index.mjs';
 import { MAX_ITEMS, MAX_STATE, changesBetween, sizeOf, withChanges } from './html/kept.mjs';
-import { oneLine } from './text.mjs';
 import { turnOf, writeIn } from './turns.mjs';
 
 export const KEPT_FILE = 'kept.json';
-const MAX_VIEWS = 100; // 一份文件记着这么多个画面报到第几次
+const MAX_VIEWS = 100; // 一份文件记着这么多个画面的最后一批
 const BIG = 2000; // 给助手的超过这么多字，就只给名字、长短和短的几项
 const SHORT = 200; // 短的：不到这么多字
 const NAMES = 10; // 改网页的回答里最多列这么多个名字
+const LONG = 80; // 名字超过这么多字就不列，只算有几个：截短了两个会变成一样的
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isText = (value) => typeof value === 'string';
@@ -27,7 +27,7 @@ const isPair = (one) => Array.isArray(one) && one.length === 2 && one.every(isTe
 const blank = (cleared = 0) => ({ cleared, items: new Map(), state: null });
 const isEmpty = ({ items, state }) => items.size === 0 && state === null;
 
-/** 读一份：{ cleared, items（Map）, state（没有为 null）, there（有这个文件）, foreign?（不认识的版本，不能写） }。一时读不出抛 unavailable。 */
+/** 读一份：{ cleared, items（Map）, state（没有为 null）, there（有这个文件）, foreign?（不认识的版本，不能写）, broken?（坏了） }。一时读不出抛 unavailable。 */
 export async function readKept(dir) {
   let text;
   try {
@@ -43,20 +43,23 @@ export async function readKept(dir) {
   } catch {
     // 坏了
   }
-  return { ...blank(), there: true };
+  return { ...blank(), there: true, broken: true };
 }
+/** 是一份好的，能给别处接着用。 */
+export const isGood = ({ there, foreign, broken }) => there && !foreign && !broken;
 
 const written = ({ cleared, items, state }) => `${JSON.stringify({ v: 1, cleared, at: new Date().toISOString(), items: [...items], ...(state === null ? {} : { state }) })}\n`;
 const writeKept = (dir, kept) => writeAtomic(join(dir, KEPT_FILE), written(kept));
 
 /**
- * 把 `from` 那一份记录里的抄进 `into`，`mine` 是这一份记录原来的目录（同一个目录也行）。那边没有、读不出就留这边的。
+ * 把 `from` 那一份记录里的抄进 `into`，`mine` 是这一份记录原来的目录（同一个目录也行）。只抄好的：那边没有、坏了、是新版本写的就留这边的。
+ * 这边的是新版本写的，那边有好的也不盖；坏了的、新版本写的原样带过去，不丢。一时读不出的抛错，这次不接。
  * 抄来的 cleared 比两边都大：开着的画面拿着的是换之前的，认得出来，整页重来。
  */
 export async function copyKept({ from, mine, into }) {
-  const [there, here] = await Promise.all([from, mine].map((dir) => readKept(dir).catch(() => ({ ...blank(), there: false, foreign: true }))));
-  if (there.there && !there.foreign) await writeKept(into, { ...there, cleared: Math.max(there.cleared, here.cleared) + 1 });
-  else if (into !== mine && here.there && !here.foreign) await writeKept(into, here);
+  const [there, here] = await Promise.all([from, mine].map(readKept));
+  if (isGood(there) && !here.foreign) await writeKept(into, { ...there, cleared: Math.max(there.cleared, here.cleared) + 1 });
+  else if (into !== mine && here.there) await copyFile(join(mine, KEPT_FILE), join(into, KEPT_FILE));
 }
 
 /** 助手看的那一项，网页没记东西为 null。值原样是字，不替它解析。 */
@@ -71,14 +74,13 @@ export function keptForAgent({ items, state, over }) {
   const shown = [];
   let left = 0;
   for (const [name, value] of items) {
-    const key = oneLine(name, 80);
-    const one = [value.length < SHORT ? value : { length: value.length }, { length: value.length }].find((each) => JSON.stringify([key, each]).length <= room);
+    const one = name.length > LONG ? undefined : [value.length < SHORT ? value : { length: value.length }, { length: value.length }].find((each) => JSON.stringify([name, each]).length <= room);
     if (one === undefined) {
       left += 1;
       continue;
     }
-    room -= JSON.stringify([key, one]).length;
-    shown.push([key, one]);
+    room -= JSON.stringify([name, one]).length;
+    shown.push([name, one]);
   }
   return {
     note, ...(items.size > 0 ? { localStorage: Object.fromEntries(shown) } : {}), ...(left > 0 ? { more: left } : {}),
@@ -99,7 +101,7 @@ function checked({ view, n, cleared, set = [], drop = [], state, over }) {
 
 export function createKept({ state, buffer }) {
   const queues = new Map();
-  const files = new Map(); // 文件编号 → { views: Map(画面 → 报到第几次), over }，只在内存里
+  const files = new Map(); // 文件编号 → { views: Map(画面 → 最后一批 { n, said（那次的回答） }), over }，只在内存里
   let rev = Date.now(); // 只往前走，进程换了也不倒退：页面据此认出比自己刚存的还早的一份
 
   const enqueue = (id, task) => {
@@ -142,7 +144,8 @@ export function createKept({ state, buffer }) {
       });
     },
     /**
-     * 画面来存：{ view, n（第几次，晚到的旧的一次不算）, cleared（照的是清过几次的）, set?, drop?, state?, over?（网页记的超了，没送来） }。
+     * 画面来存：{ view, n（第几批）, cleared（照的是清过几次的）, set?, drop?, state?, over?（网页记的超了，没送来） }。
+     * 画面没听到回答会原样再来，编号不变：把那次的回答再说一遍，不再套一次；这中间别的画面可能改过同一项了。更早的一批晚到了，不算。
      * 回答 { rev, cleared }；清过了、照的不是现在的，另带 stale，什么都没存；localStorage 合起来超了的另带 over，这一次的都没存（state 另算，照存）。
      */
     async save(id, body) {
@@ -151,17 +154,20 @@ export function createKept({ state, buffer }) {
       return enqueue(id, async () => {
         const { now, put } = await readNow(id);
         const one = about(id);
-        if ((one.views.get(view) ?? -Infinity) >= n) return { rev, cleared: now.cleared };
         if (now.cleared !== cleared) return { rev, cleared: now.cleared, stale: true };
+        const last = one.views.get(view);
+        if (last?.n === n) return last.said;
+        if (last?.n > n) return { rev, cleared };
         const items = withChanges(now.items, changes);
         const full = over || (sizeOf(items) > MAX_ITEMS && sizeOf(items) >= sizeOf(now.items));
         const next = { cleared, items: full ? now.items : items, state: own === undefined ? now.state : own };
         if (next.state !== now.state || changesBetween(now.items, next.items).length > 0) await put(next, view);
         one.over = full;
         one.views.delete(view);
-        one.views.set(view, n);
+        const said = { rev, cleared, ...(full ? { over: true } : {}) };
+        one.views.set(view, { n, said });
         if (one.views.size > MAX_VIEWS) one.views.delete(one.views.keys().next().value);
-        return { rev, cleared, ...(full ? { over: true } : {}) };
+        return said;
       });
     },
     /** 清掉。回答 { rev, cleared }。 */
@@ -180,11 +186,13 @@ export function createKept({ state, buffer }) {
       const kept = await enqueue(id, () => readKept(fileDir(state, id))).catch(() => null);
       return kept && keptForAgent({ ...kept, over: files.get(id)?.over === true });
     },
-    /** 记着的名字，最多十个；没记回答 undefined。`boardEmbed` 存过的也算一个。 */
+    /** 记着的名字：{ names（最多十个）, more（没列的还有几个） }；没记回答 undefined。`boardEmbed` 存过的也算一个。 */
     async names(id) {
       const kept = await enqueue(id, () => readKept(fileDir(state, id))).catch(() => null);
       if (!kept || isEmpty(kept)) return undefined;
-      return [...(kept.state === null ? [] : ['boardEmbed']), ...[...kept.items.keys()].map((name) => oneLine(name, 80))].slice(0, NAMES);
+      const all = [...(kept.state === null ? [] : ['boardEmbed']), ...kept.items.keys()];
+      const names = all.filter((name) => name.length <= LONG).slice(0, NAMES);
+      return { names, more: all.length - names.length };
     },
   };
 }

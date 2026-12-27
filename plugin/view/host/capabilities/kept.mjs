@@ -1,8 +1,12 @@
 // 网页自己记住的东西（localStorage、boardEmbed），页面这一头（docs/module-api.md 第 20 节）。框里改了什么交给它，它攒着交给模块；别的画面改了、清了，取回来告诉 page.mjs。
 //
-// 手里两样：`base` 是模块说的那一份，`mine` 是还没交到的几项（正在路上的也算）。现在的 = base 套上 mine。
+// 手里三层：`base` 是模块说的那一份，`sent` 是交出去、还没听到准话的那一批（最多一批），`mine` 是那以后又改的。现在的 = base 套 sent 套 mine。
 // - 停手 REST_MS 交；一直在写的（动画网页）最多隔 LIMIT_MS 交一次。人走开、关掉时 flush() 马上交。
-// - 交和取各是一条「跟上」（keep-up.mjs）：没成自己再来。交一次带的是 mine 里全部的，交到了的划掉，路上又改过的留着。
+// - 交和取各是一条「跟上」（keep-up.mjs）：没成自己再来。
+// - 交出去的那一批钉住：没听到准话就原样再交，编号、内容都不变，模块认得出是同一次，不再套一遍（别处可能已经改过同一项了）。
+//   听到了才把 mine 整个搬成下一批、编号加一。回来的不是现在这一批的，不理。
+// - 放不下的那一批退回 mine 底下，等下一次改动再交。`over` 只说框里自己放不下。
+// - mine 里改回和下面两层一样的，拿掉：反复加了又删的名字不会越攒越多。
 // - 取到的比已经知道的旧（rev 小）：是交到以前取的，不要，再取一次。换了纪元从头认。
 // - 清过几次（cleared）变了：别处清掉了，或整本换成了另一份。没交上的都不要，叫页面拿新的重来；照旧的去交，模块也不收（stale）。
 // - 一开始没取到以前：网页照跑，它写的先放着、不交。取到以后，那边有的听那边的（网页没见到记着的，写的多半是默认值），那边没有的才算数。
@@ -27,12 +31,12 @@ export function connectKept({ id, view, link = createLink(), rest = REST_MS, lon
   const path = `files/files/${id}/kept`;
   let base = null; // { cleared, items（Map）, state }
   let rev = -1; // 知道的最新的一份
-  let mine = new Map(); // 名字 → 值；null 是去掉了
-  let mineState; // undefined 是没改过
-  let over = false; // 网页记的太多，存不下
-  let overTold = false;
+  let sent = null; // { n, cleared, items（Map，名字 → 值，null 是去掉了）, state（undefined 是没改过）, over }
+  let mine = new Map(); // 写法同 sent.items
+  let mineState;
+  let over = false; // 框里记的太多，放不下，没把内容交过来
+  let overTold = false; // 模块那头记着的是不是超了
   let count = 0;
-  let turns = 0; // 清掉、取到别处清过的，加一：以前交出去的回来了不算
   let clearing = false;
   let closed = false;
   let timer = null;
@@ -44,7 +48,10 @@ export function connectKept({ id, view, link = createLink(), rest = REST_MS, lon
   const watchers = new Set(); // 外壳的
   let shown = null;
 
-  const now = () => base && { items: withChanges(base.items, mine), state: mineState === undefined ? base.state : mineState };
+  /** `one`（{ items, state }）套上改的几项。 */
+  const laid = (one, items, state) => ({ items: withChanges(one.items, items), state: state === undefined ? one.state : state });
+  const under = () => (sent ? laid(base, sent.items, sent.state) : base);
+  const now = () => base && laid(under(), mine, mineState);
   const any = () => base !== null && !isEmpty(now());
   const tell = (what) => {
     for (const hear of [...hears]) hear(what);
@@ -52,14 +59,29 @@ export function connectKept({ id, view, link = createLink(), rest = REST_MS, lon
     shown = any();
     for (const watcher of [...watchers]) watcher();
   };
+  /** 没交上的都不要。 */
   const forget = () => {
-    turns += 1;
+    sent = null;
     mine = new Map();
     mineState = undefined;
-    over = false;
+    over = overTold = false;
   };
-  const waiting = () => mine.size > 0 || mineState !== undefined || over !== overTold;
-  const letter = () => ({ view, n: (count += 1), cleared: base.cleared, ...split([...mine]), ...(mineState === undefined ? {} : { state: mineState }), ...(over ? { over: true, set: [], drop: [] } : {}) });
+  /** 和下面两层一样的，不用交。 */
+  const tidy = () => {
+    if (base === null) return;
+    const { items, state } = under();
+    for (const [name, value] of mine) if ((items.get(name) ?? null) === value) mine.delete(name);
+    if (mineState === state) mineState = undefined;
+  };
+  /** 从模块知道的（`told`：它那头超没超）以来，又有要交的。 */
+  const more = (told) => mine.size > 0 || mineState !== undefined || over !== told;
+  const batch = () => {
+    const one = { n: (count += 1), cleared: base.cleared, items: mine, state: mineState, over };
+    mine = new Map();
+    mineState = undefined;
+    return one;
+  };
+  const letter = ({ n, cleared, items, state, over: full }) => ({ view, n, cleared, ...split(full ? [] : [...items]), ...(state === undefined ? {} : { state }), ...(full ? { over: true } : {}) });
 
   const pull = keepUp({
     link, limit,
@@ -75,9 +97,10 @@ export function connectKept({ id, view, link = createLink(), rest = REST_MS, lon
       }
       base = next;
       if (renewed) forget();
+      tidy();
       opened();
       tell(renewed ? 'renew' : 'items');
-      if (first && waiting()) later();
+      if (first && more(overTold)) later();
       first = false;
     },
     rests: missing,
@@ -86,30 +109,31 @@ export function connectKept({ id, view, link = createLink(), rest = REST_MS, lon
   const push = keepUp({
     link, limit,
     async run(signal) {
-      if (base === null || clearing || !waiting()) return null;
-      const sent = { turns, mine: new Map(mine), state: mineState, over };
-      return { sent, got: await call(path, letter(), { signal }) };
+      if (base === null || clearing || !(sent || more(overTold))) return null;
+      const one = (sent ??= batch());
+      return { one, got: await call(path, letter(one), { signal }) };
     },
     landed(answer) {
-      if (!answer) return;
-      const { sent, got } = answer;
-      if (sent.turns !== turns) return;
+      if (!answer || answer.one !== sent) return;
+      const { one, got } = answer;
+      const waits = more(one.over) && timer === null; // 路上又改的，那时叫过的一声已经用在再交上了
+      sent = null;
       if (got.stale) {
         forget();
         return void pull.nudge();
       }
-      overTold = sent.over;
-      // localStorage 没存下的留在手里：降下来的那次一起交。
-      const items = got.over ? new Map() : sent.mine;
       if (got.rev > rev) { // 不比它新的，取来的那一份里已经有这一次的了
         rev = got.rev;
-        base = { ...base, items: withChanges(base.items, items), state: sent.state === undefined ? base.state : sent.state };
+        base = { ...base, ...laid(base, got.over ? [] : one.items, one.state) };
       }
-      for (const [name, value] of items) if (mine.get(name) === value) mine.delete(name);
-      if (mineState === sent.state) mineState = undefined;
-      if (got.over && !over) overTold = over = true;
-      if (got.over) complain();
+      overTold = got.over === true;
+      if (got.over) {
+        mine = new Map([...one.items, ...mine]);
+        complain();
+      }
+      tidy();
       tell('items');
+      if (waits) push.nudge();
     },
     rests: refused,
   });
@@ -148,12 +172,14 @@ export function connectKept({ id, view, link = createLink(), rest = REST_MS, lon
         if (changes.length === 0) return;
         over = false;
         for (const [name, value] of changes) mine.set(name, value);
+        tidy();
         tell('items');
         later();
       },
       /** 网页存了 `boardEmbed` 的那一份。 */
       state(text) {
         mineState = text;
+        tidy();
         tell('items');
         later();
       },
@@ -176,13 +202,17 @@ export function connectKept({ id, view, link = createLink(), rest = REST_MS, lon
         watchers.add(watcher);
         return () => watchers.delete(watcher);
       },
-      /** 清掉，整页重来。回答撤销它的函数：整份写回去，再重来一次。没清成会抛错，什么都没变。 */
+      /**
+       * 清掉，整页重来。没清成会抛错，什么都没变。
+       * 回答撤销它的函数：整份写回去，再重来一次。只对这一次清掉有效：别处后来又清过的，什么都不写，回答 false。
+       */
       async clear() {
         const before = now();
+        let got;
         clearing = true; // 路上的那一次不管成没成，都是清掉以前的
         try {
-          const got = await call(`${path}/clear`, { view }, { limit });
-          if (got.cleared !== base?.cleared) { // 一样的是已经取到了，页面也重来过了
+          got = await call(`${path}/clear`, { view }, { limit });
+          if (!(got.cleared <= base?.cleared)) { // 一样的是已经取到了，页面也重来过了；小的是别处后来又清过
             forget();
             rev = Math.max(rev, got.rev);
             base = { cleared: got.cleared, items: new Map(), state: null };
@@ -196,11 +226,16 @@ export function connectKept({ id, view, link = createLink(), rest = REST_MS, lon
           later();
         }
         return () => {
-          if (closed || !before) return;
-          mine = new Map(changesBetween(base.items, before.items));
+          if (closed || !before) return true;
+          if (base.cleared !== got.cleared) return false;
+          const { items } = under();
+          mine = new Map(changesBetween(items, before.items));
           mineState = before.state;
+          over = false;
+          tidy();
           flush();
           tell('renew');
+          return true;
         };
       },
     },
@@ -214,7 +249,15 @@ export function connectKept({ id, view, link = createLink(), rest = REST_MS, lon
       push.close();
       pull.close();
       // 不跟着页面中止：正要靠它把最后几项交上。
-      if (base !== null && waiting()) void call(path, letter(), { limit }).catch(() => {});
+      if (base === null) return;
+      if (more(sent ? sent.over : overTold)) {
+        // 又改过的，两层合成一批。上一批其实收下了、别的窗口又正好改了同一项的，会盖掉它：分不出来，认了。
+        const { items = new Map(), state } = sent ?? {};
+        mine = new Map([...items, ...mine]);
+        if (mineState === undefined) mineState = state;
+        sent = batch();
+      }
+      if (sent) void call(path, letter(sent), { limit }).catch(() => {});
     },
   };
 }

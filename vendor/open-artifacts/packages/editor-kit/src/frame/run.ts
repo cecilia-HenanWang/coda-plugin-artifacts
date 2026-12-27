@@ -158,7 +158,12 @@ export function runFrame(frame: HTMLIFrameElement, { n, on, state = () => undefi
       else waiting = setTimeout(up, SPEAK_MS);
       return;
     }
-    if (isSaveMessage(event.data) && state()?.save(event.data.state)) given = event.data.state;
+    const kept = isSaveMessage(event.data) ? state() : undefined;
+    if (!kept) return;
+    // 先记下再交：交的时候各处当场就对一遍（tellState），晚了会把它刚存的又送回给它。
+    const was = given;
+    given = event.data.state;
+    if (!kept.save(event.data.state)) given = was;
   };
   const onLoad = (): void => {
     loads += 1;

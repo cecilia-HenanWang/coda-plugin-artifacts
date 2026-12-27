@@ -313,7 +313,7 @@ test('放不下：只说一句超了、不送内容，网页照常用；降下�
   assert.deepEqual(keptIn(page.said)[1], { kind: 'kept', n: 2, set: [['big', 'x'], ['b', '2']], drop: [] });
 });
 
-test('别处改了：替身先换好，再一项一个发 storage；没变的不发；一起清空了 key 是 null；还没交出去的那几项不盖', () => {
+test('别处改了：替身先换好，再一项一个发 storage；没变的不发；一项项删掉的一项项说；还没交出去的那几项不盖', () => {
   const clock = ownClock();
   const page = run(bootScript(), keeping([['a', '1'], ['b', '1'], ['c', '1']]), clock);
   const box = page.window.localStorage;
@@ -333,7 +333,7 @@ test('别处改了：替身先换好，再一项一个发 storage；没变的不
   clock.pass(200);
   seen.length = 0;
   page.hear({ kept: { set: [], drop: ['a', 'b', '__proto__'] }, seen: 2 });
-  assert.deepEqual([seen, box.length], [[[null, null, null, true, 0]], 0]);
+  assert.deepEqual([seen.map(([key, , value, , left]) => [key, value, left]), box.length], [[['a', null, 0], ['b', null, 0], ['__proto__', null, 0]], 0], '是几项就说几项，不合成一句全清了');
 });
 
 test('随机：框里、别处同时改，话在路上走走停停，都到了以后两边一样', () => {

@@ -145,3 +145,14 @@ test('指着一层走工具：别的层改了圈不收，这一层改了才收�
   await person(picture('#444', '#333'));
   assert.equal(await lit(), undefined);
 });
+
+test('助手指一层：先照地址的写法认，认不到再当原样的编号', () => {
+  const both = documents(image(svg(layer('a/b'), layer('a%2Fb', '#6a4'))));
+  const at = (rest, docs = both) => boardFormat.anchorFor([`p1/layers/${rest}`], docs).location?.part;
+  assert.equal(at('a%2Fb'), layerPart('a/b'));
+  assert.equal(at('a%252Fb'), layerPart('a%2Fb'));
+  assert.equal(at('a/b'), layerPart('a/b'));
+  assert.equal(at('a%2Fb', documents(image(svg(layer('a%2Fb'))))), layerPart('a%2Fb'), '只有原样叫这个的');
+  assert.equal(at('50%', documents(image(svg(layer('50%'))))), layerPart('50%'), '不是地址的写法');
+  assert.deepEqual(boardFormat.anchorFor(['p1/layers/没有'], both), { missing: ['p1/layers/没有'] });
+});

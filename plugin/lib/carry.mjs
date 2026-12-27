@@ -18,7 +18,7 @@ import { CARRIED, WRITTEN, bookOf, compactStateAt, forgetHistory, groupVersions,
 import { reachedAgent } from './items.mjs';
 import { append } from './jsonl.mjs';
 import { parseJson } from './json.mjs';
-import { KEPT_FILE, copyKept } from './kept.mjs';
+import { KEPT_FILE, copyKept, isGood, readKept } from './kept.mjs';
 import { buildLedger, checkLedger } from './ledger.mjs';
 import { stable } from './stable.mjs';
 import { swapIn, turnOf, writeIn } from './turns.mjs';
@@ -207,7 +207,7 @@ export async function findPredecessor(state, meta, text) {
 
 /**
  * 没有上一份可接时，网页记住的东西另找：人只拨了拨、没留批注也没有自己版本的，上面那一趟不认。
- * 只认目录没了的、记录里最后的样子和这里一字不差的，几份都行时用最近记的那一份；这里自己记过的不找。
+ * 只认目录没了的、记着的是好的、记录里最后的样子和这里一字不差的，几份都行时用最近记的那一份；这里自己记过的不找。
  * 不一样的不抄：没合并就归档的，把给另一版网页记的套到这一版上会错。
  */
 export async function findKept(state, meta, text) {
@@ -216,7 +216,7 @@ export async function findKept(state, meta, text) {
   const near = await each(await siblings(state, meta), async (one) => ({ one, at: await timeOf(state, one.id) }));
   for (const { one } of near.filter(({ at }) => at !== null).sort((a, b) => b.at - a.at)) {
     const gone = await stat(one.checkout).then(() => false, (error) => error.code === 'ENOENT');
-    if (!gone) continue;
+    if (!gone || !(await readKept(fileDir(state, one.id)).then(isGood, () => false))) continue;
     const history = await readHistory(state, one.id, format).catch(() => null);
     const last = history && history.head > 0 ? await stateAt(state, one.id, history.head, history).catch(() => null) : null;
     if (last && format.serialize(last) === text) return one.id;

@@ -86,7 +86,7 @@ base();addEventListener('load',base);matchMedia('(prefers-color-scheme: dark)').
  * `Storage.prototype` 上的几个方法一起换掉：有的网页绕过对象直接调它们。
  *
  * 启动时给了 `kept` 的，`localStorage` 改了哪几项经口子往外说（`kept`）：头一次马上，之后隔 100 毫秒，免得一帧写一次的网页把口子说满；答话、换内容以前先说完（`drain`）。
- * 别处改了的经 `absorb` 换进来，照浏览器的规矩发 `storage`。两边同时改同一项，框里的算数：还没说出去的（`dirty`）、说了对面还没收到的（`since` 大过对面的 `seen`）都不盖，
+ * 别处改了的经 `absorb` 换进来，照浏览器的规矩发 `storage`，一项一个（对面只说差了哪几项，说不出是不是 `clear()`）。两边同时改同一项，框里的算数：还没说出去的（`dirty`）、说了对面还没收到的（`since` 大过对面的 `seen`）都不盖，
  * 对面随后收到框里的那一句，就一样了。
  */
 const STORAGE = `(function(){
@@ -116,10 +116,9 @@ var room=given.room>0?given.room:0,dirty=new Map(),since=new Map(),count=0,over=
 for(var i=0;i<given.kept.length;i++){var one=given.kept[i];if(isList(one)&&typeof one[0]==='string'&&typeof one[1]==='string')fill(own,one[0],one[1]);}
 own.note=function(names){for(var i=0;i<names.length;i++){dirty.set(names[i],true);since.set(names[i],count+1);}if(waiting)return;var rest=100-(now()-spoke);if(rest<=0)return drain();waiting=true;later(function(){waiting=false;drain();},rest);};
 drain=function(){if(!dirty.size)return;spoke=now();if(own.size>room){if(!over){over=true;tell({kind:'kept',n:++count,over:true});}return;}over=false;var set=[],drop=[];dirty.forEach(function(_,name){since.set(name,count+1);if(own.map.has(name))set[set.length]=[name,own.map.get(name)];else drop[drop.length]=name;});dirty.clear();tell({kind:'kept',n:++count,set:set,drop:drop});};
-absorb=function(said,seen){if(!said||!isList(said.set)||!isList(said.drop))return;var done=[],i,name,was;function mine(name){return dirty.has(name)||since.get(name)>seen;}
+absorb=function(said,seen){if(!said||!isList(said.set)||!isList(said.drop))return;since.forEach(function(n,name){if(n<=seen)since.delete(name);});var done=[],i,name,was;function mine(name){return dirty.has(name)||since.get(name)>seen;}
 for(i=0;i<said.drop.length;i++){name=said.drop[i];if(mine(name)||!own.map.has(name))continue;done[done.length]=[name,own.map.get(name),null];take(own,name);}
 for(i=0;i<said.set.length;i++){name=said.set[i][0];was=own.map.has(name)?own.map.get(name):null;if(mine(name)||was===said.set[i][1])continue;done[done.length]=[name,was,said.set[i][1]];fill(own,name,said.set[i][1]);}
-if(!own.map.size&&done.length>1)done=[[null,null,null]];
 for(i=0;Told&&i<done.length;i++){var event=new Told('storage',{key:done[i][0],oldValue:done[i][1],newValue:done[i][2],url:location.href});Object.defineProperty(event,'storageArea',{value:box});apply(fire,window,[event]);}};
 }
 })();`;

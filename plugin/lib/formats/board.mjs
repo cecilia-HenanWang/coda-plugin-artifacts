@@ -139,7 +139,7 @@ function diffBoards(before, after) {
 }
 
 /**
- * 指着插图里的一层：`<元素编号>/layers/<层的编号>`，编号照原样写、照地址里的写法都认。不是这种写法回答 undefined；
+ * 指着插图里的一层：`<元素编号>/layers/<层的编号>`，编号照地址里的写法、照原样写都认，先照地址的写法认。不是这种写法回答 undefined；
  * 没有这一层回答 missing；几层同一个编号、认不出是哪层的，按整张图。
  */
 function layerSpot(asked, documents) {
@@ -147,7 +147,7 @@ function layerSpot(asked, documents) {
   if (id === undefined) return undefined;
   const data = ELEMENT_ID_PATTERN.test(id) ? documents.get(`${ELEMENTS}${id}`) : undefined;
   const layers = (data && elementLayers(normalizedElement(id, data))?.layers) || [];
-  const name = layers.some((layer) => layer.id === rest) ? rest : partLayer(`layers/${rest}`);
+  const name = [partLayer(`layers/${rest}`), rest].find((one) => layers.some((layer) => layer.id === one));
   const same = layers.filter((layer) => layer.id === name).length;
   if (same === 0) return { missing: [asked] };
   const spot = boardFormat.anchorFor([id], documents);

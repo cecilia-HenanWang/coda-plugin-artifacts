@@ -157,8 +157,8 @@ export function createTextTools({ host, buffer, comments }) {
   const remembered = keptFor(buffer, state);
   /** 改完提一句网页记着哪几个名字：画面上读到的可能还是记着的旧值，不是刚写的默认值。 */
   const rememberedIn = async (meta) => {
-    const names = formatOf(meta.path).keeps ? await remembered.names(meta.id) : undefined;
-    return names ? { kept: names } : {};
+    const kept = formatOf(meta.path).keeps ? await remembered.names(meta.id) : undefined;
+    return kept ? { kept: kept.names, ...(kept.more > 0 ? { keptMore: kept.more } : {}) } : {};
   };
   const paged = new Map(); // 文件编号 + 会话 → { version, ranges, long }：这一版分段读过哪些行、哪些行太长没读出来
   const keyOf = (id, session) => `${id}\0${session}`;

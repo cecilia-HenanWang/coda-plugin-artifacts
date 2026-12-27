@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { cp, mkdir, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { fileIdOf } from '../plugin/lib/files.mjs';
 import { LIMITS } from '../plugin/lib/proposal/schema.mjs';
 import { baselineEnv, failure } from './support/baseline.mjs';
 import { FILE } from './support/env.mjs';
@@ -194,4 +195,20 @@ test('会话的工作目录中途换了：方案照要改的那个文件所在�
   }
   assert.deepEqual(await readdir(join(env.state, 'files')), before);
   assert.ok((await env.stored()).every(({ title }) => title === '松紧'));
+});
+
+test('中途换到上一层目录：绝对路径还在里面，照样报 outside_workspace，不在那边留面板和批注', async (t) => {
+  const env = await setup(t);
+  await env.put('plan.json', { title: '松紧', controls, compute });
+  const real = realpathSync(env.workspace);
+  const { host } = env.mock;
+  const asked = host.workspace;
+  let times = 0;
+  host.workspace = async (session) => ((times += 1) > 1 ? { ...await asked(session), path: dirname(real) } : asked(session));
+  const error = await failure(() => env.propose({ proposalFile: 'plan.json' }));
+  host.workspace = asked;
+  assert.equal(error?.code, 'outside_workspace', error?.message);
+  await env.untouched();
+  const there = fileIdOf(dirname(real), join(basename(real), FILE));
+  assert.deepEqual([(await env.comments.list(there)).threads, (await env.svc('GET', `/files/${there}/proposals`)).body.proposals], [[], []]);
 });

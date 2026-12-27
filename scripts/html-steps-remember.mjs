@@ -74,6 +74,7 @@ export function steps(h) {
           await reads('2');
           assert.deepEqual([await inside('told.at(-1)'), await other.inside('told.length')], [['count', '2'], 0], '自己写的不发给自己');
           await until('boardEmbed 也到了', async () => (await inside('window.loaded?.count')) === 2);
+          assert.equal(await other.inside("'loaded' in window"), false, '自己存的不又送回来');
         } finally {
           await other.close();
         }
