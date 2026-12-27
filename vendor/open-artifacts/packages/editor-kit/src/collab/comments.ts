@@ -548,7 +548,10 @@ export function createComments<A>(adapter: CommentsAdapter<A>): CommentsControll
       const rest = at < 0 ? drafts : drafts.filter((_, n) => n !== at);
       const before = drafts[at];
       const operation = before?.text.trim() === text.trim() ? before.operation : undefined;
-      set({ drafts: text === '' ? rest : [...rest, { anchor, text, ...(operation ? { operation } : {}) }] });
+      // Coda Artifacts: a type may read several kept drafts as one place. The one being written stays the first of them; the others wait behind it.
+      const key = adapter.serialize(anchor);
+      const waits = (one: Draft<A>): boolean => adapter.serialize(one.anchor) === key;
+      set({ drafts: [...rest.filter((one) => !waits(one)), ...(text === '' ? [] : [{ anchor, text, ...(operation ? { operation } : {}) }]), ...rest.filter(waits)] });
     },
     setReply(id, text) {
       set((state) => ({

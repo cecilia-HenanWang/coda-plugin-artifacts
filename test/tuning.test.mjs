@@ -1,7 +1,7 @@
 // 整条走一遍（模块的 activate，转发口用空闲的端口）：助手交面板拿到链接 → 人点允许 → 页面拿到值 → 试着调 →
 // 采纳成版本 → 撤销、恢复 → 页面跟着回去；视图断开、外部改动、停模块和重启。
 import assert from 'node:assert/strict';
-import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { applyWrites, diffWrites } from '../plugin/lib/proposal/apply.mjs';
@@ -102,9 +102,12 @@ test('面板挂哪、要不要 at 照打开的那个文件说：链接叫参数�
   await symlink(join(env.workspace, 'notes.md'), join(env.workspace, 'panel.tune'));
   await symlink(env.path, join(env.workspace, '手感.md'));
   const { at: _at, file: _file, ...rest } = PANEL;
-  await assert.rejects(env.call('propose', { ...rest, file: 'panel.tune', at: '没有这一句' }), { code: 'not_found' });
+  const kept = () => readdir(join(env.state, 'files')).catch(() => []);
+  const before = await kept();
   await assert.rejects(env.call('propose', { ...rest, file: 'panel.tune' }), { code: 'invalid', message: /thread 和 at/ });
   await assert.rejects(env.call('propose', { ...rest, file: 'panel.tune', at: '跳得高一点', controls: [] }), { code: 'invalid', message: /技能 markdown/ });
+  assert.deepEqual(await kept(), before, '写法不对的，文件不登记、不载入');
+  await assert.rejects(env.call('propose', { ...rest, file: 'panel.tune', at: '没有这一句' }), { code: 'not_found' });
   assert.deepEqual((await env.call('threads', { file: 'notes.md', status: 'all' })).threads, []);
   const { thread } = await env.call('propose', { ...rest, file: 'panel.tune', at: '跳得高一点' });
   assert.equal((await env.call('thread', { file: 'notes.md', thread })).thread.location.text.quote, '跳得高一点');

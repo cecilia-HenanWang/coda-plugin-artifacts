@@ -18,10 +18,11 @@ const thread = (id, anchor, more = {}) => ({ id, status: 'open', anchor, label: 
 function capability(threads = [], world = { to: '甲' }) {
   const heard = new Set();
   return {
-    world, sent: [], threads,
+    world, sent: [], asked: [], threads,
     list: async () => threads,
     onChange: () => () => {},
-    async create({ anchor, text }) {
+    async create({ anchor, text, operation }) {
+      this.asked.push({ anchor, text, operation });
       await world.creating;
       threads.push(thread(`t${threads.length}`, anchor, { text }));
       return threads.at(-1);
@@ -97,7 +98,7 @@ test('批注里的链接：点了交给这一页去开', async (t) => {
   assert.deepEqual(['gravity', '%E9%87%8D%E5%8A%9B', '100%'].map(nameOfPlace), ['gravity', '重力', '100%'], '编了码的参数名也认，写坏的照原样');
 });
 
-test('写到一半的批注、「想怎么调」都留底：重新载入还在，别的文件看不到；以前写在各行上的几句合成整份的一句，写明各说的是哪几个参数，接着打字不会换成另一句', async (t) => {
+test('写到一半的批注、「想怎么调」都留底：重新载入还在，别的文件看不到；以前写在各行上的几句原样留着，接着打字不会换成另一句，发掉一句露出下一句', async (t) => {
   const client = slot();
   const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   t.after(() => (real ? Object.defineProperty(globalThis, 'localStorage', real) : delete globalThis.localStorage));
@@ -109,29 +110,36 @@ test('写到一半的批注、「想怎么调」都留底：重新载入还在�
   await new Promise((resolve) => setTimeout(resolve, 80));
   assert.deepEqual(client.kept.words.map(({ key }) => key).sort(), ['ca-drafts:["s","f"]', 'ca-drafts:tune:["s","f"]']);
   enter();
-  const old = (keys, text, more = {}) => ({ anchor: keys ? JSON.stringify({ keys, ...more }) : '', text });
-  const keep = (drafts) => globalThis.localStorage.setItem('ca-drafts:["s","f"]', JSON.stringify({ drafts, replies: { t1: '好的' } }));
-  keep([{ ...old(['gravity'], '太重', { from: '主角' }), operation: 'op-1' }, old(null, '整体太重'), old(['a', 'b', 'c', 'd'], '一起调')]);
-  const again = await open(t);
+  const long = '重'.repeat(1300); // 3900 字节：一条放得下，两条合起来放不下
+  const row = (keys) => JSON.stringify({ keys });
+  globalThis.localStorage.setItem('ca-drafts:["s","f"]', JSON.stringify({ replies: { t1: '好的' }, drafts: [{ anchor: row(['gravity']), text: long, operation: 'op-1' }, { anchor: '', text: '整体太重' }, { anchor: row(['a', 'b']), text: long }] }));
+  const comments = capability();
+  const again = await open(t, { comments });
   assert.equal(again.source.wishDraft.read(), '疏一点');
-  const { store } = again.talk.comments;
-  const shown = () => store.getState().drafts;
-  const all = 'gravity：太重\n整体太重\na、b、c 等 4 个：一起调';
-  assert.deepEqual([shown(), store.getState().replies], [[{ anchor: '', text: all }], { t1: '好的' }]);
-  for (const text of [`${all}，`, `${all}，行`]) {
+  const { store, create } = again.talk.comments;
+  assert.deepEqual(store.getState().replies, { t1: '好的' });
+  // 框里显示的就是说整份的头一句（CommentViews 照 draftIndex 取）。
+  const shown = () => store.getState().drafts[again.talk.comments.draftIndex(store.getState().drafts, '')]?.text;
+  const texts = () => store.getState().drafts.map(({ text }) => text);
+  // 发过一次、回答丢了的那句：字没动，再发还用原来的编号。
+  store.getState().setDraft('');
+  assert.equal(await create('', shown()), true);
+  assert.deepEqual(comments.asked, [{ anchor: '', text: long, operation: 'op-1' }]);
+  assert.deepEqual(texts(), ['整体太重', long]);
+  // 接着打字：一直是这一句，后面那句等着。
+  for (const text of ['整体太重，', '整体太重，要轻一点']) {
     store.getState().writeDraft('', text);
-    assert.deepEqual(shown(), [{ anchor: '', text }]);
+    assert.equal(shown(), text);
+    assert.deepEqual(texts(), [text, long]);
   }
   await new Promise((resolve) => setTimeout(resolve, 80));
   enter();
-  assert.deepEqual((await open(t)).talk.comments.store.getState().drafts, [{ anchor: '', text: `${all}，行` }], '存回去的就是这一份，再打开不再加名字');
+  assert.deepEqual((await open(t)).talk.comments.store.getState().drafts.map(({ text }) => text), ['整体太重，要轻一点', long]);
+  // 自己清掉一句，露出下一句，单独发得出去。
   store.getState().writeDraft('', '');
-  assert.deepEqual(shown(), []);
-  // 本来就只有整份那一句的原样留着，连同它发过一次的编号；存坏了的不碍事。
-  for (const [drafts, left] of [[[{ ...old(null, '整体太重'), operation: 'op-2' }], [{ anchor: '', text: '整体太重', operation: 'op-2' }]], [[old(['gravity'], '太重')], [{ anchor: '', text: 'gravity：太重' }]], [[null, 3, { anchor: '{', text: '认不出的' }, old(['x'], ''), old(null, '整体太重')], [{ anchor: '', text: '认不出的\n整体太重' }]], ['坏的', []]]) {
-    keep(drafts);
-    assert.deepEqual((await open(t)).talk.comments.store.getState().drafts, left);
-  }
+  assert.equal(shown(), long);
+  assert.equal(await create('', long), true);
+  assert.deepEqual(texts(), []);
   assert.equal((await open(t, { scope: '["s","g"]' })).source.wishDraft.read(), null);
 });
 

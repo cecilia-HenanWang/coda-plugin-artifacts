@@ -435,12 +435,12 @@ export function filesPage({ container, load, thumbs, plan, create, adopt, sample
     return button;
   }
 
-  const openable = (path) => formats.some((format) => format.extensions.some((end) => path.endsWith(end))); // 不列的格式写明了路径也打得开
+  const openable = (path, some = formats) => some.some((format) => format.extensions.some((end) => path.endsWith(end))); // 不列的格式写明了路径也打得开
   const opening = (path) => doing(`打开 ${path}`, '', () => open(path), { path });
-  /** 写明了目录的路径，搜到的里头却没有它（装依赖的目录、整个被忽略的目录不列）：最上面给一行直接打开。 */
+  /** 搜到了别的，却没有写明的这个路径：最上面给一行直接打开。要写了目录（装依赖的、整个被忽略的目录不列）；首页不列的格式怎么都搜不到，光一个文件名也给。 */
   const direct = (query, files) => {
     const path = pathOf(query).replace(/^(?:\.\/)+/, '');
-    return /[\\/]/.test(path) && openable(path) && !files.some((file) => folded(file.path) === folded(path) || path.endsWith(`/${file.path}`)) ? [opening(path)] : [];
+    return openable(path) && (/[\\/]/.test(path) || !openable(path, known)) && !files.some((file) => folded(file.path) === folded(path) || path.endsWith(`/${file.path}`)) ? [opening(path)] : [];
   };
 
   /** 没搜到时能做什么：指着的文件存在就打开它；新建成这个名字；不能建的路径照样让人打开试试。 */
