@@ -464,7 +464,7 @@ async function steps() {
     await fill({ '路线图.board.json': FILES['画布.json.board.json'], 'game/feel.tune': '{"gravity":1800}\n', 'game/feel.md': '# 手感\n', '跳.tune': '{"height":3}\n', '跳.tune.md': '# 跳多高\n' });
     tab = await start({ width: 320, height: 680 });
     assert.deepEqual(await tab.all('.ca-files-kinds button'), ['全部', '白板', '文档']);
-    assert.deepEqual(await tab.evaluate(`[...document.querySelectorAll('[data-path]')].map((one) => one.dataset.path).sort()`), ['game/feel.md', '跳.tune.md', '路线图.board.json']);
+    assert.deepEqual(await tab.evaluate(`[...document.querySelectorAll('[data-path]')].map((one) => one.dataset.path).sort()`), ['game/feel.md', '路线图.board.json', '跳.tune.md']);
     await tab.fill(FIND, '跳.tune');
     await until('搜到了别的，写全了的参数文件也给一行打开它，排最前', async () => (await tab.evaluate(`[...document.querySelectorAll('[data-path]')].map((one) => one.dataset.path).join()`)) === '跳.tune,跳.tune.md');
     await tab.fill(FIND, 'feel');
