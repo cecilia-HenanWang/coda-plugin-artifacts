@@ -1,8 +1,9 @@
 // 发给哪个会话（view/host/recipients.mjs）：外壳的下拉框和编辑器用的同一份清单和选择；
-// 以及视图的 comments 能力在交给助手时带上「正看着哪里」（describeView）。
+// 以及视图的 comments 能力在交给助手时带上「正看着哪里」（焦点那一份）。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { connectComments } from '../plugin/view/host/capabilities/comments.mjs';
+import { connectFocus } from '../plugin/view/host/capabilities/focus.mjs';
 import { createRecipients } from '../plugin/view/host/recipients.mjs';
 
 const HERE = { id: 's1', title: '整理发布计划', current: true };
@@ -82,25 +83,37 @@ test('正在取时再要取只取一次；页面作废后到的回答丢掉', as
   assert.equal(one.events.settled, 0);
 });
 
-test('交给助手时现取一次「正看着哪里」带上；没登记、取不出都照常发；撤掉登记就不带', async (t) => {
+test('交给助手时现取一次「正看着哪里」带上，和焦点报给模块的是同一份；没登记、取不出都照常发', async (t) => {
   const bodies = [];
-  t.mock.method(globalThis, 'fetch', async (url, { body }) => {
-    if (body) bodies.push({ url, body: JSON.parse(body) });
-    return Response.json({ thread: { id: 't-1' } });
+  t.mock.method(globalThis, 'fetch', async (url, { body } = {}) => {
+    if (body) bodies.push({ url: String(url), body: JSON.parse(body) });
+    return Response.json({ thread: { id: 't-1' }, rev: 0, point: null });
   });
-  t.mock.method(console, 'warn', () => {});
-  const comments = connectComments({ id: 'f', session: 's1', target: () => 's2' });
-  t.after(() => comments.close());
+  const warned = t.mock.method(console, 'warn', () => {});
+  const focus = connectFocus({ id: 'f', view: 'v-1', session: 's1', page: undefined, coda: undefined });
+  const comments = connectComments({ id: 'f', session: 's1', target: () => 's2', sight: () => focus.now() });
+  t.after(() => { comments.close(); focus.close(); });
   const { capability } = comments;
-  await capability.sendToAgent('t-1');
+  const sent = async () => {
+    await capability.sendToAgent('t-1');
+    return bodies.filter((one) => one.url.endsWith('/comments/send')).at(-1).body;
+  };
+  assert.equal((await sent()).view, undefined, '编辑器还没登记');
   let zoom = 1;
-  const stop = capability.describeView(() => ({ viewport: { zoom: zoom++ } }));
-  await capability.sendToAgent('t-1');
-  await capability.sendToAgent('t-1');
-  stop();
-  await capability.sendToAgent('t-1');
-  capability.describeView(() => { throw new Error('还没起来'); });
-  await capability.sendToAgent('t-1');
-  assert.deepEqual(bodies.map((one) => one.body.view?.viewport.zoom), [undefined, 1, 2, undefined, undefined]);
-  assert.ok(bodies.every((one) => one.url.endsWith('/comments/send') && one.body.to === 's2'));
+  const seeing = () => ({ x: 0, y: 0, w: 8, h: 6, zoom: zoom++, ids: ['e1'] });
+  const watching = focus.capability.watch(() => ({ at: 4, seeing: seeing(), selected: { ids: ['e1'], part: 'rows/a/b' } }));
+  await new Promise(setImmediate); // 登记完自己先看一眼
+  zoom = 1;
+  assert.deepEqual((await sent()).view, { version: 4, seeing: { x: 0, y: 0, w: 8, h: 6, zoom: 1, ids: ['e1'] }, selected: { ids: ['e1'], part: 'rows/a/b' } });
+  assert.equal((await sent()).view.seeing.zoom, 2, '每次现取');
+  watching.stop();
+  assert.equal((await sent()).view, undefined);
+  focus.capability.watch(() => ({ at: 3, old: true, seeing: seeing(), selected: null }));
+  assert.deepEqual([(await sent()).view.version, (await sent()).view.old], [3, true]);
+  focus.capability.watch(() => ({ at: null, trying: '字号', seeing: seeing(), selected: null }));
+  const trying = (await sent()).view;
+  assert.deepEqual([Object.hasOwn(trying, 'version'), trying.trying], [false, '字号']);
+  focus.capability.watch(() => { throw new Error('还没起来'); });
+  assert.deepEqual([(await sent()).to, (await sent()).view], ['s2', undefined]);
+  assert.ok(warned.mock.callCount() > 0);
 });

@@ -6,9 +6,15 @@
 // - 换不了就整页重来：先在后面起新的一个，好了再换到前面，回到原来滚到的几处；新的起不来，旧的留着（上次卡住过、这里跑不了的除外）。
 // - 在试的那一份不在文件里，模块不给跑，所以试不了整页重来：换不了就还是文件现在的样子，说「试不了」（state 的 trial 是 cannot）。
 //
+// 网页自己记住的东西（kept.mjs）在这里进出框：起框时带上，框里改了的交出去，别处改了的告诉它。存不存只在 `took` 一处定：
+// - 在给人看旧版本的框，写了不存；它的变量里已经是旧版本的了，回到现在一律整页重来，不当场换（strayed）。试面板的照常存。
+// - 在起的框写的先攒着，换到前面才算；没起来就丢掉。
+// - 清掉了、整份换了：在跑的框手里是旧的，不再听它的，整页重来。停着的、等人点「仍要运行」的不放它跑。
+//
 // 起跑和白板的网页卡片用同一套（lib/oa/page-frame.mjs，记录在模块的 frames.mjs）；指纹连文件编号一起算，内容一变就重新能跑。
 // 跑不起来、停掉以后画静态样子（lib/oa/page-still.mjs，用到才载入）。
 import { FEW_SCRIPT } from '../../../lib/oa/page-few.mjs';
+import { MAX_ITEMS, MAX_STATE, changesBetween, withChanges } from '../../../lib/html/kept.mjs';
 import { patchOf } from '../../../lib/html/patch.mjs';
 import { createStarter, giftFor, guardWriting, newRun, pageClock, readInside, runFrame, wholeKey } from '../../../lib/oa/page-frame.mjs';
 import { fromEvent, fromSnapshot } from '../../../lib/text/sync.mjs';
@@ -25,6 +31,8 @@ export const PATCH_MS = 2000;
 export const WHY_MS = 10_000;
 /** 这几句是人在碰网页：键盘跟着过去不算抢（还要外面看得见的对得上，见 frame/writing.ts）。 */
 const TOUCHED = new Set(['down', 'pressed', 'pointed', 'mark']);
+/** 头一次起跑最多等这么久，毫秒：先问到网页记住了什么。 */
+export const KEPT_MS = 1000;
 /** 新的一个还没到前面时，它说的话先攒着，最多这么多句。 */
 const WAITING = 500;
 /** 一个框里形状不对的话，最多在控制台上记这么多句。 */
@@ -40,19 +48,21 @@ export function pageBody(place) {
   const FILL = 'position:absolute;inset:0;display:block;width:100%;height:100%;border:0';
   return {
     /** 起一个框，先藏着；`show()` 才看得见、点得到。 */
-    frame({ url, title, n, spots, on, hand }) {
+    frame({ url, title, n, spots, kept, state, on, hand }) {
       const node = document.createElement('iframe');
       node.style.cssText = `${FILL};visibility:hidden`;
       node.title = title;
-      node.name = giftFor({ n, spots });
+      node.name = giftFor({ n, spots, kept, room: MAX_ITEMS, state });
       node.setAttribute('sandbox', 'allow-scripts');
       node.referrerPolicy = 'no-referrer';
       node.inert = true;
       node.src = url;
       box.append(node);
-      const run = runFrame(node, { n, on, hand: () => hand });
+      const run = runFrame(node, { n, on, state: () => state, hand: () => hand });
       return {
         spots: run.spots,
+        tellKept: run.tellKept,
+        tellState: run.tellState,
         show() {
           node.style.visibility = '';
           node.inert = false;
@@ -97,13 +107,13 @@ export function pageBody(place) {
 }
 
 /**
- * `id`：文件编号；`path`：整份文字所在的文档路径；`signal`：这份文件卸下就停；`link`：认纪元的那一处。其余是测试换的：`frames` 起跑的能力，`body` 页面，`patch` 算就地换哪几处，`read` 读旧版本，`clock`，`asker` 问样子的那一块。
+ * `id`：文件编号；`path`：整份文字所在的文档路径；`signal`：这份文件卸下就停；`link`：认纪元的那一处。其余是测试换的：`frames` 起跑的能力，`body` 页面，`patch` 算就地换哪几处，`read` 读旧版本，`clock`，`asker` 问样子的那一块；`kept` 是网页记住的东西（kept.mjs 回答的 page），不给就只在内存里。
  * 回答 { capability, take(event), close() }：take 收 db.mjs 的 report。`capability`：
  * - attach：见下；
  * - file()：文件现在的 { text, version? }，没有在跑的框时也有（文件没了是最后那一份）；onFile(听的)：它变了，回答怎么不听。
  */
 export function connectPage({
-  id, signal, link = createLink(), path = 'text/body', frames = connectFrames({ id, signal }), body = pageBody, patch = patchOf, clock = pageClock, open = openLink, asker = createAsker,
+  id, signal, link = createLink(), path = 'text/body', frames = connectFrames({ id, signal }), body = pageBody, patch = patchOf, clock = pageClock, open = openLink, asker = createAsker, kept = null,
   read = async (version) => (await call(`files/files/${id}/history/${version}`, undefined, { signal })).documents[path]?.text,
 }) {
   let now = null; // 文件现在的
@@ -152,7 +162,7 @@ export function connectPage({
     const state = () => {
       const how = off ? 'stopped' : back?.how ?? (front ? 'running' : 'starting');
       return {
-        how, ...(off ? { reason: off.reason } : {}), running: front !== null, behind: now !== null && (front?.text !== goal() || front.unsure), silent: front?.silent === true,
+        how, ...(off ? { reason: off.reason } : {}), running: front !== null, behind: now !== null && (front?.text !== goal() || front.unsure || stale(front)), silent: front?.silent === true,
         missing: front ? front.missing : still?.outside ?? 0, trial: trial === null || old ? 'none' : trial === cannot ? 'cannot' : 'on',
       };
     };
@@ -162,6 +172,8 @@ export function connectPage({
       last = next;
       changed(state());
     };
+    /** 看旧版本时写过东西的，不能当场换回现在。 */
+    const stale = (one) => one.strayed && old === null;
     const goal = () => (old === null && trial !== null && trial !== cannot ? trial : file().text);
 
     /* ---- 和框里的手说话 ---- */
@@ -223,11 +235,68 @@ export function connectPage({
     }
     async function begin() {
       const { text, version } = file();
-      const mine = { id: `page${++count}`, text, base: text, version, trial: false, how: null, frame: null, say: null, sent: new Map(), waiting: [], missing: 0, silent: false, asked: null, asks: [], turns: 0, told: 0, unsure: false, why: null, few: false, odd: 0 };
+      const mine = { id: `page${++count}`, text, base: text, version, trial: false, how: null, frame: null, say: null, sent: new Map(), waiting: [], missing: 0, silent: false, asked: null, asks: [], turns: 0, told: 0, unsure: false, why: null, few: false, odd: 0, held: null, wrote: { items: new Map(), state: undefined }, strayed: false };
       back = mine;
-      await whereabouts();
+      await Promise.all([whereabouts(), known]);
       if (back === mine) starter.want(mine.id, wholeKey(id, text), () => (version === undefined ? {} : { version }));
     }
+    /* ---- 网页自己记住的东西 ---- */
+
+    const known = kept && Promise.race([kept.ready, new Promise((done) => { clock.setTimeout(done, KEPT_MS); })]);
+    /** 框里是旧版本。正在当场换的照换之前的算：框答「换上了」以前交来的，都是换之前写的（boot.ts 先说完才把话交给手）。 */
+    const past = (one) => one.version !== undefined;
+    /** 框里改了：`changes` 是 localStorage 的几项，`state` 是 boardEmbed 的那一份。 */
+    function took(one, { changes = [], state } = {}) {
+      one.held.items = withChanges(one.held.items, changes);
+      if (one.strayed) return;
+      if (past(one)) {
+        one.strayed = true;
+        return;
+      }
+      if (one !== front) {
+        for (const [name, value] of changes) one.wrote.items.set(name, value);
+        if (state !== undefined) one.wrote.state = state;
+        return;
+      }
+      if (changes.length > 0) kept.change(changes);
+      if (state !== undefined) kept.state(state);
+    }
+    /** 换到前面了：起的时候写的这才算数，这中间别处改的告诉它。 */
+    function settle(one) {
+      const { items, state } = one.wrote;
+      one.wrote = { items: new Map(), state: undefined };
+      kept.change([...items]);
+      if (state !== undefined) kept.state(state);
+      align();
+    }
+    /** 看得见的那一个手里的，和现在的对一遍，不一样的告诉它。 */
+    function align() {
+      const want = kept?.now();
+      if (!want || !front?.held || front.strayed) return;
+      const changes = changesBetween(front.held.items, want.items);
+      if (changes.length > 0) {
+        front.held.items = want.items;
+        front.frame.tellKept({ set: changes.filter(([, value]) => value !== null), drop: changes.filter(([, value]) => value === null).map(([name]) => name) });
+      }
+      front.frame.tellState();
+    }
+    /** 清掉了，或整份换了：手里是旧的都不再听，整页重来。还没起框的那一个起的时候才拿，不用管。 */
+    function renew() {
+      for (const one of [front, back]) if (one?.frame) one.strayed = true;
+      if (off || now === null) return;
+      if (back?.frame) drop(back);
+      if (!back) void begin();
+      draw();
+    }
+    const unhear = kept?.on((what) => (what === 'renew' ? renew() : align()));
+    /** 人要走开：框里攒着的问出来，都交上。 */
+    const handOver = () => {
+      if (!kept) return;
+      kept.flush();
+      void front?.frame.spots().then(() => kept.flush());
+    };
+    const hidden = () => void (document.visibilityState === 'hidden' && handOver());
+
     /** 记下看得见的那一个滚到哪。空的是它正忙、没答上来：留着上一次问到的，别把人送回顶上。 */
     async function whereabouts() {
       const at = front ? await front.frame.spots() : [];
@@ -253,8 +322,24 @@ export function connectPage({
       if (!ended && back === mine && mine.told === told) raise(mine, said);
     }
     function raise(mine, { url, n }) {
+      const has = kept && (kept.now() ?? { items: new Map(), state: null });
+      if (has) mine.held = { items: has.items };
       mine.frame = page.frame({
         url, title, n, ...(spots ? { spots } : {}),
+        ...(has ? {
+          kept: [...has.items],
+          state: {
+            get value() { return (kept.now() ?? has).state ?? undefined; },
+            max: MAX_STATE,
+            save(text) {
+              if (text.length > MAX_STATE) return false;
+              took(mine, { state: text });
+              return true;
+            },
+            isOwn: () => mine !== front || mine.strayed, // 在起的、不再听的，不告诉它
+            flush() {},
+          },
+        } : {}),
         hand: {
           open(say) {
             mine.say = say;
@@ -272,6 +357,7 @@ export function connectPage({
             [front, back, spots, cannot] = [mine, null, null, null];
             mine.frame.show();
             if (was) drop(was);
+            if (kept) settle(mine);
             draw();
             shown(about(mine));
             for (const message of mine.waiting.splice(0)) if (front === mine) heard(message, about(mine));
@@ -307,6 +393,12 @@ export function connectPage({
             }
             off = { reason, text: file().text };
             turn();
+          },
+          kept(said) {
+            if (!kept || (mine !== front && mine !== back)) return;
+            if (!said.over) return took(mine, { changes: [...said.drop.map((name) => [name, null]), ...said.set] });
+            if (past(mine)) mine.strayed = true;
+            else if (!mine.strayed && mine === front) kept.full();
           },
           open: visit,
           link: linked,
@@ -347,6 +439,7 @@ export function connectPage({
         repeat(one, false);
         shown(about(one));
       } else {
+        if (ok === null && version !== undefined) one.strayed = true; // 说不准是不是已经成了旧版本：它写的不要
         // 没换上，框里是没试过的样子；没答的说不准，也先这么说，下一次照没换过的再来。
         Object.assign(one, { text: one.base, trial: false, unsure: ok === null });
         refuse(text);
@@ -393,7 +486,8 @@ export function connectPage({
       } else if (!front) void begin();
       else if (!front.asked) {
         const want = goal();
-        if (front.unsure || front.text !== want) {
+        if (stale(front)) void begin();
+        else if (front.unsure || front.text !== want) {
           const changes = patch(front.base, want);
           if (changes) send(changes, want);
           else {
@@ -414,8 +508,13 @@ export function connectPage({
       draw();
     }
 
-    const leave = () => starter.leave();
+    const leave = () => {
+      handOver();
+      starter.leave();
+    };
     globalThis.window?.addEventListener(LEAVING, leave);
+    globalThis.window?.addEventListener('pagehide', handOver);
+    globalThis.document?.addEventListener('visibilitychange', hidden);
     const mine = {
       state,
       /** 画面上现在是哪一份 { text, version?, trial }；没有在跑的是 null。 */
@@ -531,6 +630,9 @@ export function connectPage({
         starter.end();
         page.remove();
         globalThis.window?.removeEventListener(LEAVING, leave);
+        globalThis.window?.removeEventListener('pagehide', handOver);
+        globalThis.document?.removeEventListener('visibilitychange', hidden);
+        unhear?.();
         bound = null;
       },
     };

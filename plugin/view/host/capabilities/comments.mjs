@@ -2,8 +2,7 @@
 // - 线程存在模块里（files 服务的 /files/<编号>/comments），这里只留最近一次列出的全部线程。
 // - 每个操作 POST 给模块，回答改后的线程（编辑器拿它立即更新）；sendToAgent 由模块经 coda.tell 发给外壳选定的会话（默认是这一页的会话），
 //   发完（送没送到都算）告诉外壳，外壳据此刷新送达状态。
-// - describeView（OA 契约之外，我们加的）：编辑器登记一个「现在正看着哪里」的函数；每次交给 agent（单条、全部、重发）时现取一次随请求带去，
-//   模块写进那一封信，不存。没登记、取不出就不带。
+// - 每次交给 agent（单条、全部、重发）时，向 focus 能力现取一次「正看着哪里」随请求带去，模块写进那一封信，不存。编辑器没登记、取不出就不带。
 // - 批注、每条在哪一站、送达结果是三份清单，各是一条「跟上」（keep-up.mjs）：事件流里来了 comments、queue、deliveries 就重取，
 //   又取了快照、重新连上也重取。list 等到跟上才回答，不交已知过期的；和上次一样的不再交给 onChange。
 // - 每个操作最多等 ACT_LIMIT_MS。没听到准话的说「不确定」，同时把清单重取一遍，做没做成看清单。不自动再交：晚到的旧一次会盖掉人后点的。
@@ -70,11 +69,11 @@ export function handoutFailure(error) {
  * `id`：/open 回答的文件编号；`session`：这一页的会话（记作发的一方）；`target()`：发给 agent 时发到的会话（外壳里选的，默认就是 session）；
  * 发完的送达结果由模块的 deliveries 事件推给所有页面（外壳据此刷新），这里不另外通知。
  * `limit`：一次操作最多等多久。
- * `link`：认纪元的那一处（link.mjs）。
+ * `link`：认纪元的那一处（link.mjs）；`sight()`：这一刻正看着哪里（focus 能力的 now），没有为 null。
  * 回答 { capability, numbers, take(event), watchDeliveries(listener), refreshDeliveries(), close() }：numbers 是送给助手的编号，向助手提问也用它（index.mjs）；
  * watchDeliveries 把模块最近一次说的送达清单（{ threads, ask }，这一阵取不到是 null）当场和以后每次都告诉 listener，外壳的送达状态用；close 以后不再取。
  */
-export function connectComments({ id, session, link = createLink(), target = () => session, recipients, limit = ACT_LIMIT_MS }) {
+export function connectComments({ id, session, link = createLink(), target = () => session, recipients, sight, limit = ACT_LIMIT_MS }) {
   const base = `files/files/${id}/comments`;
   const numbers = createNumbers();
   const listeners = new Set();
@@ -150,11 +149,10 @@ export function connectComments({ id, session, link = createLink(), target = () 
   const ready = () => (stations === null ? [] : threads
     .filter((thread) => thread.status === 'open' && thread.messages.at(-1)?.author?.kind === 'person' && NOT_HANDED.has(stations.get(thread.id)))
     .map((thread) => thread.id));
-  let look = null;
   // 取不出来不能挡住发送。
-  const sight = () => {
+  const sightNow = () => {
     try {
-      return look?.() ?? undefined;
+      return sight?.() ?? undefined;
     } catch (error) {
       console.warn(`取不到正在看哪里，这次不带：${error.message}`);
       return undefined;
@@ -195,16 +193,10 @@ export function connectComments({ id, session, link = createLink(), target = () 
       await act('remove', { thread, message }, { signal });
     },
     // 按了发送才走到这里：同样换了文件也做完（批注常常是刚建好、紧接着发）。
-    sendToAgent: (thread, options) => sendTo(options?.to ?? target(), sight())(thread, options),
+    sendToAgent: (thread, options) => sendTo(options?.to ?? target(), sightNow())(thread, options),
     prepareSend() {
       const to = target();
-      return { to, send: sendTo(to, sight()) };
-    },
-    describeView(provide) {
-      look = provide;
-      return () => {
-        if (look === provide) look = null;
-      };
+      return { to, send: sendTo(to, sightNow()) };
     },
     onChange(listener) {
       listeners.add(listener);
@@ -219,7 +211,7 @@ export function connectComments({ id, session, link = createLink(), target = () 
       },
       async send() {
         const to = target();
-        const view = sight();
+        const view = sightNow();
         try {
           await fresh();
         } catch (error) {

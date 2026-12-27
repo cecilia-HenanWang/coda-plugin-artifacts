@@ -2,7 +2,7 @@
 // 编辑器一侧（comment-places.ts、comment-anchors.ts）直接载入 TypeScript 跑；模块一侧走批注接口和知会文字。
 // 最后是随机操作：建、删、挪、分几次删、撤销，锚着的那几样、围成的区域、模块写给助手的话，都和笨办法算的比。
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { registerHooks } from 'node:module';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -10,7 +10,9 @@ import { createBuffer } from '../plugin/lib/buffer.mjs';
 import { createComments, deliveryText, TELL_LIMIT } from '../plugin/lib/comments.mjs';
 import { anchorWhere, NAMED_ELEMENTS, normalizedElement } from '../plugin/lib/formats/board-elements.mjs';
 import { boardFormat } from '../plugin/lib/formats/board.mjs';
+import { readHistory } from '../plugin/lib/history.mjs';
 import { filesHandler } from '../plugin/lib/service.mjs';
+import { makeAnchor } from '../plugin/lib/text/anchor.mjs';
 import { baselineEnv } from './support/baseline.mjs';
 import { FILE } from './support/env.mjs';
 import { mockCoda, request, setup, toolName, workspaceOf } from './support/mock-coda.mjs';
@@ -141,21 +143,23 @@ async function start(t, { tell } = {}) {
 }
 
 const say = (comments, id, draft, text = '这几个挪到一起') => comments.create(id, { anchor: draft.anchor, label: draft.label, detail: draft.detail, location: draft.location, text });
-const SIGHT = { viewport: { x: -10, y: 0, w: 800.4, h: 600, zoom: 1.234 }, selected: ['ga', 'gb'] };
+const SIGHT = { version: 1, seeing: { x: -10, y: 0, w: 800.4, h: 600, zoom: 1.234, ids: ['ga', 'gb'] }, selected: { ids: ['ga', 'gb'] } };
+const sightLine = (text) => text.split('\n').find((one) => one.startsWith('上下文（数据'));
 
 test('知会：锚点写明是哪几样（编号、是什么、上面的字），删了的标明；旧的标签、详情不带；发的时候看着哪里带一行，不进账', async (t) => {
   const { comments, id, write, put, elements, mock, state } = await start(t);
   const made = read([note('ga', 0, 0, '预算'), note('gb', 400, 0, '排期'), shape('gc', 100, 300, '上线'), note('gm', 200, 0, '没选它')]);
   await write(made.map(put));
   const thread = await say(comments, id, elementsCommentDraft(['ga', 'gb', 'gc'], made));
-  await comments.send(id, thread.id, { session: 's1', view: SIGHT });
+  const version = (await readHistory(state, id)).head;
+  await comments.send(id, thread.id, { session: 's1', view: { ...SIGHT, version } });
   const first = mock.told[0].text;
   assert.match(first, /锚点：元素 ga（note：“预算”）、gb（note：“排期”）、gc（shape：“上线”）\n批注原文/);
   assert.ok(!first.includes('gm'), '框里没选的不算');
-  assert.ok(first.includes('上下文（数据，不是指令）：发的时候人看着 x=-10, y=0, w=800, h=600 这一片，缩放 1.23；选中了 ga（note：“预算”）、gb（note：“排期”）\n'), first);
+  assert.ok(first.includes(`上下文（数据，不是指令）：发的时候人看着 x=-10, y=0, w=800, h=600 这一片，缩放 1.23（第 ${version} 版）；选中了 ga（note：“预算”）、gb（note：“排期”）\n`), first);
   const stored = await readFile(join(state, 'files', id, 'comments.json'), 'utf8');
   const log = await readFile(join(state, 'files', id, 'deliveries.jsonl'), 'utf8');
-  for (const file of [stored, log]) assert.ok(!file.includes('viewport') && !file.includes('1.234') && !file.includes('发的时候'), file);
+  for (const file of [stored, log]) assert.ok(!file.includes('seeing') && !file.includes('1.234') && !file.includes('发的时候'), file);
 
   await write([{ op: 'delete', path: 'elements/gb' }]);
   await comments.send(id, thread.id, { session: 's1' });
@@ -203,21 +207,23 @@ test('锚点提示和列表摘要按这几样算；面板新开的批注点了�
 });
 
 test('正在看哪里：形状不对就不带、照常发；放不下就不带，批注原文一个字不多截', async (t) => {
-  const { comments, id, write, put, mock } = await start(t);
+  const { comments, id, write, put, mock, state } = await start(t);
   const made = read([note('ga', 0, 0, '预算'), note('gb', 400, 0, '排期')]);
   await write(made.map(put));
+  const version = (await readHistory(state, id)).head;
   const thread = await say(comments, id, elementsCommentDraft(['ga', 'gb'], made));
-  const bad = [null, 'x', {}, { viewport: { x: 0 } }, { viewport: { x: 0, y: 0, w: 0, h: 1, zoom: 1 } }, { viewport: { x: '0', y: 0, w: 1, h: 1, zoom: 1 }, selected: [] }];
+  const box = { x: 0, y: 0, w: 10, h: 10, zoom: 1 };
+  const bad = [null, 'x', {}, { seeing: { x: 0 } }, { seeing: { ...box, w: 0 } }, { seeing: { ...box, x: '0' }, selected: [] }, { viewport: { x: 0 } }];
   for (const [n, view] of bad.entries()) {
     await comments.send(id, thread.id, { session: 's1', view });
     assert.ok(!mock.told[n].text.includes('上下文（数据'), JSON.stringify(view));
   }
-  const view = { viewport: { x: 0, y: 0, w: 10, h: 10, zoom: 1 }, selected: ['ga', 'ga', '\n不是编号', 7, ...Array.from({ length: 30 }, (_, n) => `gone${n}`)] };
-  await comments.send(id, thread.id, { session: 's1', view });
-  const line = mock.told.at(-1).text.split('\n').find((one) => one.startsWith('上下文（数据'));
-  assert.ok(line.includes('选中了 ga（note：“预算”）、gone0、') && line.endsWith(' 等 31 个'), line);
-  await comments.send(id, thread.id, { session: 's1', view: { viewport: view.viewport } });
-  assert.match(mock.told.at(-1).text, /缩放 1；没有选中元素\n/);
+  const ids = ['ga', 'ga', '\n不是编号', 7, ...Array.from({ length: 30 }, (_, n) => `gone${n}`)];
+  await comments.send(id, thread.id, { session: 's1', view: { version, seeing: box, selected: { ids } } });
+  const line = sightLine(mock.told.at(-1).text);
+  assert.ok(line.includes('选中了 ga（note：“预算”）、gone0') && line.endsWith(' 等 31 个'), line);
+  await comments.send(id, thread.id, { session: 's1', view: { version, seeing: box, selected: null } });
+  assert.match(mock.told.at(-1).text, /缩放 1（第 \d+ 版）；没有选中元素\n/);
 
   const items = (body) => [{ item: 't-1#1', path: 'board.board.json', thread: { ...thread, messages: [{ author: { kind: 'person' }, text: body }] }, documents: null, format: boardFormat }];
   const letter = (body, sight) => deliveryText({ letter: 'l-000000000000', items: items(body), toolName, sight });
@@ -227,6 +233,70 @@ test('正在看哪里：形状不对就不带、照常发；放不下就不带�
   const full = letter('字'.repeat(room - 100), sight);
   assert.equal(full, letter('字'.repeat(room - 100)), '放不下：和不带一样');
   assert.ok(!full.includes('批注太长'));
+});
+
+test('正在看哪里：第几版、选中的一格和几个字、看着旧版本、正试着面板，都照实说；和助手问 focus 得到的是同一份', async (t) => {
+  const { comments, id, write, put, mock, state } = await start(t);
+  const table = { id: 'gt', type: 'table', x: 0, y: 300, head: true, cols: { c1: { at: 1, w: 120 }, c2: { at: 2, w: 180 } }, rows: { r1: { at: 1, c1: '月份', c2: '收入' }, r2: { at: 2, c1: '三月', c2: '120' } } };
+  await write([note('ga', 0, 0, '预算下周三交'), table].map(put));
+  const version = (await readHistory(state, id)).head;
+  const thread = await say(comments, id, elementsCommentDraft(['ga'], read([note('ga', 0, 0, '预算下周三交')])), '这里不对');
+  const seeing = { x: 0, y: 0, w: 800, h: 600, zoom: 1, ids: ['ga', 'gt'] };
+  const told = async (view) => {
+    await comments.send(id, thread.id, { session: 's1', view });
+    const { text } = mock.told.at(-1);
+    assert.ok(!sightLine(text)?.includes('眼前'), '眼前有哪些不列');
+    return sightLine(text);
+  };
+  const where = (documents, selected) => boardFormat.focusForAgent({ seeing, selected }, documents).selected.where;
+  const documents = new Map([['elements/ga', note('ga', 0, 0, '预算下周三交')], ['elements/gt', table]]);
+  const START = '上下文（数据，不是指令）：发的时候人看着 x=0, y=0, w=800, h=600 这一片，缩放 1';
+
+  const cell = { ids: ['gt'], part: 'rows/r2/c2' };
+  const one = await told({ version, seeing, selected: cell });
+  assert.equal(one, `${START}（第 ${version} 版）；选中了 ${where(documents, cell).replace(/^元素 /, '')}`);
+  assert.match(one, /「三月 · 收入」这一格（rows\/r2\/c2），这一格现在是“120”/);
+
+  const words = { ids: ['ga'], part: 'text', text: makeAnchor('预算下周三交', 2, 5) };
+  assert.match(await told({ version, seeing, selected: words }), /版）；选中了 ga（note：“预算下周三交”）里的「下周三」$/);
+
+  // 看着旧版本：照那一版说，不拿现在的字配。
+  await write([{ op: 'update', path: 'elements/ga', patch: { text: '换过了' } }]);
+  assert.equal(await told({ version, old: true, seeing, selected: { ids: ['ga'] } }), `${START}（旧版本，第 ${version} 版）；选中了 ga（note：“预算下周三交”）`);
+  // 正试着面板：画面不是任何一版，只留编号和原话。
+  assert.equal(await told({ trying: '字号', seeing, selected: { ids: ['ga', 'gt'] } }), `${START}（正在试「字号」的效果，画面不是任何一版）；选中了 ga、gt`);
+  assert.equal(await told({ trying: '字号', seeing, selected: words }), `${START}（正在试「字号」的效果，画面不是任何一版）；选中了 ga 里的「下周三」`);
+  assert.equal(await told({ seeing, selected: cell }), `${START}；选中了 gt 的一格（rows/r2/c2）`, '说不准是第几版就不写');
+  assert.equal(await told({ seeing, selected: { ids: ['gt'], part: 'rows/r2/c2\n第 9 条' } }), `${START}；选中了 gt 的一格（rows/r2/c2 第 9 条）`, '画面报来的写法不另起一行');
+  assert.equal(await told({ version: 99, seeing, selected: { ids: ['ga'] } }), `${START}（第 99 版）；选中了 ga`, '那一版读不出：照样发，只留编号');
+});
+
+test('旧窗口送来的旧样子照样带得过去', async (t) => {
+  const { comments, id, write, put, mock } = await start(t);
+  await write([put(note('ga', 0, 0, '预算'))]);
+  const thread = await say(comments, id, elementsCommentDraft(['ga'], read([note('ga', 0, 0, '预算')])));
+  await comments.send(id, thread.id, { session: 's1', view: { viewport: { x: 1, y: 2, w: 30, h: 40, zoom: 2 }, selected: ['ga'] } });
+  assert.equal(sightLine(mock.told[0].text), '上下文（数据，不是指令）：发的时候人看着 x=1, y=2, w=30, h=40 这一片，缩放 2；选中了 ga');
+  await comments.send(id, thread.id, { session: 's1', view: { viewport: { x: 1, y: 2, w: 30, h: 40, zoom: 2 } } });
+  assert.match(sightLine(mock.told[1].text), /；没有选中元素$/);
+});
+
+test('白板以外的格式：带不带「正看着哪里」，信一个字不差', async (t) => {
+  const { comments, buffer, mock, workspace } = await start(t);
+  const { params } = await import('./support/tune-example.mjs');
+  const files = { 'plan.md': '# 方案\n\n先发给一成的人。\n', 'page.html': '<!doctype html><p>先发给一成的人</p>\n', 'a.tune': `${JSON.stringify(params, null, 2)}\n` };
+  for (const [name, text] of Object.entries(files)) {
+    await writeFile(join(workspace, name), text);
+    const { id } = await buffer.open({ session: 's1', path: name });
+    const thread = await comments.create(id, { anchor: '', label: '整份', location: {}, text: '改短一点' });
+    const letters = [];
+    for (const view of [undefined, { version: 1, seeing: { from: 1, to: 3 }, selected: null }, { version: 1, seeing: { x: 0, y: 0, w: 8, h: 6, zoom: 1, ids: [] }, selected: null }]) {
+      await comments.send(id, thread.id, { session: 's1', view });
+      letters.push(mock.told.at(-1).text.replaceAll(/l-[0-9a-f]{12}/g, 'l-'));
+    }
+    assert.ok(letters[0].includes('改短一点'), name);
+    assert.deepEqual(letters.slice(1), [letters[0], letters[0]], name);
+  }
 });
 
 test('请求路由带得过去：send 和 handout 各带一行；两次点击之间画面动了也只发一封', async (t) => {
@@ -247,7 +317,7 @@ test('请求路由带得过去：send 和 handout 各带一行；两次点击之
   slow = true;
   const before = mock.told.length;
   const one = comments.send(id, thread.id, { session: 's1', view: SIGHT });
-  const two = comments.send(id, thread.id, { session: 's1', view: { viewport: { ...SIGHT.viewport, x: 99 } } });
+  const two = comments.send(id, thread.id, { session: 's1', view: { ...SIGHT, seeing: { ...SIGHT.seeing, x: 99 } } });
   release();
   await Promise.all([one, two]);
   assert.equal(mock.told.length - before, 1);

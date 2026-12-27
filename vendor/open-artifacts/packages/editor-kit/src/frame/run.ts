@@ -11,7 +11,7 @@ import type { BootGift, Spot } from './boot.ts';
 import { createFloodGuard, createHeartbeat, createLeaving, createOpenGate, HEARTBEAT_MS, type StopReason } from './guards.ts';
 import { wireKeyboard, type KeyboardHost } from './keyboard.ts';
 import { SPEAK_MS } from './start.ts';
-import { isPortOffer, isSaveMessage, readPortMessage, type FrameMessage, type StateMessage } from './talk.ts';
+import { isPortOffer, isSaveMessage, readPortMessage, type FrameMessage, type PortMessage, type StateMessage } from './talk.ts';
 
 /** 网页自己存的状态（`boardEmbed`），存到哪由外面定。 */
 export interface PageState {
@@ -52,11 +52,15 @@ export interface FrameEvents {
   open(url: string): void;
   /** 点了别的写法的链接，原样。不给就当没点。 */
   link?(href: string): void;
+  /** `localStorage` 改了哪几项，或放不下了（启动时给了 `kept` 才有）。 */
+  kept?(said: Extract<PortMessage, { kind: 'kept' }>): void;
 }
 
 export interface FrameRun {
   /** 存着的状态变了：和网页手里的不一样就告诉它。 */
   tellState(): void;
+  /** 别处改了 `localStorage` 的哪几项。框里自己刚改过、那句话还没到这边的几项它不听。 */
+  tellKept(changes: { set: [string, string][]; drop: string[] }): void;
   /** 问它滚到了哪几处；`ms` 里没答就当没有。 */
   spots(ms?: number): Promise<Spot[]>;
   /** 撤下来以前（或之后）收掉。 */
@@ -70,8 +74,8 @@ const SPOTS_MS = 200;
 const opening = createOpenGate();
 
 /** 写在框的 `name` 上的。`n` 是这一次的编号，和 {@link runFrame} 的一样。 */
-export const giftFor = ({ n, state, keyboard, spots }: { n: number; state?: PageState; keyboard?: boolean; spots?: Spot[] }): string => {
-  const gift: BootGift = { n, state: state?.value ?? null, max: state?.max ?? 0, keys: keyboard === true, ...(spots ? { spots } : {}) };
+export const giftFor = ({ n, state, keyboard, spots, kept, room }: { n: number; state?: PageState; keyboard?: boolean } & Pick<BootGift, 'spots' | 'kept' | 'room'>): string => {
+  const gift: BootGift = { n, state: state?.value ?? null, max: state?.max ?? 0, keys: keyboard === true, ...(spots ? { spots } : {}), ...(kept ? { kept, room: room ?? 0 } : {}) };
   return JSON.stringify(gift);
 };
 
@@ -91,6 +95,7 @@ export function runFrame(frame: HTMLIFrameElement, { n, on, state = () => undefi
   let loads = 0;
   let ended = false;
   let closeHand: (() => void) | undefined;
+  let heardKept = 0;
   let asked = 0;
   let answer: ((spots: Spot[]) => void) | null = null;
   // 口子没来：替身留着；晚来了照样算。口子来了、载入完了才换上，免得闪一下白。
@@ -129,7 +134,10 @@ export function runFrame(frame: HTMLIFrameElement, { n, on, state = () => undefi
     else if (message.kind === 'link') void (opening.pass() && on.link?.(message.href));
     else if (message.kind === 'missing') on.missing(message.n);
     else if (message.kind === 'inside') hand()?.hear(message.message);
-    else if (message.kind === 'spots') {
+    else if (message.kind === 'kept') {
+      heardKept = message.n;
+      on.kept?.(message);
+    } else if (message.kind === 'spots') {
       if (message.n === asked) answer?.(message.spots);
     } else if (message.n < 0) leaving.echo(message.n);
     else if (heartbeat.echo(message.n)) on.silent(false);
@@ -177,6 +185,7 @@ export function runFrame(frame: HTMLIFrameElement, { n, on, state = () => undefi
   let closed = false;
   return {
     tellState,
+    tellKept: ({ set, drop }) => tell({ kept: { set, drop }, seen: heardKept }),
     spots(ms = SPOTS_MS) {
       if (ended || port === null) return Promise.resolve([]);
       answer?.([]);

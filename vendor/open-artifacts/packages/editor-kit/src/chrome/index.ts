@@ -145,6 +145,8 @@ export interface FileFacts {
   problem?: { text: string; retry?(): void; standing?: boolean }; recent: { name: string; path: string }[]; open(path: string): void; browse(): void;
   /** 别的会话里留下的批注和版本，等人点一下接过来：版本下面的一行。没有 `go` 就只有字（刚才没接上的原因）；`busy`：正在接，点不动。 */
   carry?: { text: string; go?(): void; busy?: boolean };
+  /** 网页自己记住了东西：名字那一层里给一行「清掉」。`busy`：正在清，点不动。 */
+  kept?: { go(): void; busy?: boolean };
   /** 点链接换过来的：名字前面放 ‹，回到原来那个。由客户端画返回的（iPhone）不给。 */
   back?: { name: string; go(): void };
 }

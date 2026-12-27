@@ -46,6 +46,23 @@ export function spotAfter(format, spot, changes) {
   return location;
 }
 
+/** 画面说的「照的是哪一版、是不是在看旧版本、正试着哪块面板」，不像样的当没说。 */
+const stageOf = ({ version, old, trying }) => ({
+  version: Number.isInteger(version) ? version : null,
+  old: old === true,
+  trying: typeof trying === 'string' ? trying.slice(0, 80) : null,
+});
+
+/**
+ * 交给助手时随请求带来的「正看着哪里」：{ version, old, trying, seeing, selected }，和 /focus 报的是同一份；不像样的回答 null。
+ * 旧窗口送来的 { viewport, selected: [编号] } 只在这里换成现在的样子。
+ */
+export function sightOf(view) {
+  if (!isObject(view)) return null;
+  const { seeing, selected } = isObject(view.viewport) ? { seeing: view.viewport, selected: { ids: view.selected } } : view;
+  return { ...stageOf(view), seeing, selected };
+}
+
 /** 助手配的那一小句：只当文字，换行和连着的空白压成一个空格；太长的拒绝，不截断。 */
 export function sayOf(value) {
   if (value === undefined || value === null) return null;
@@ -185,10 +202,8 @@ export function createFocus({ buffer, now = Date.now, timers = globalThis, limit
           file.emptyAt = null;
           view.session = typeof body.session === 'string' ? body.session : null;
           view.visible = body.visible === true;
-          view.old = body.old === true;
-          view.trying = typeof body.trying === 'string' ? body.trying.slice(0, 80) : null;
+          Object.assign(view, stageOf(body));
           view.blank = typeof body.blank === 'string' && body.blank !== '' ? body.blank.slice(0, 40) : null;
-          view.version = Number.isInteger(body.version) ? body.version : null;
           view.report = report;
           view.at = now() - (Number.isFinite(body.idle) && body.idle > 0 ? body.idle : 0);
         }

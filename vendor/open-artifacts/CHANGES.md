@@ -1447,3 +1447,28 @@ JSON 文件（`package.json`）没法写注释，改动只记在这里。
 | `whiteboard-editor/src/collab/{said,say-words}.ts` | 几个字在哪：记住上一次的字和位置，跟着平移；补发时照现在的字换锚，没了的照原来的锚交，由模块说。 |
 | `whiteboard-editor/src/collab/{said,comments}.ts` | 照改动推的位置，卡片上写「内容改过，可能是这一处」，和文档、网页一样。 |
 | `html-editor/src/remarks.ts` | 文件变了，存下的每一条都问一遍要换成什么样，不先挑「说得准」的跳过：指着几个字的，前面多了几行也要跟着平移。不用换的由宿主挑。 |
+
+## 2026-12-27：「正看着什么」只留焦点那一份
+
+发批注时随信带去的「正看着哪里」，改成宿主当场向 `focus` 能力问一次：和助手用 `focus` 工具问到的是同一份，多了第几版、选中的一格和几个字、是不是在看旧版本、正试着哪块面板。
+
+路径相对 `packages/`。
+
+| 文件 | 改动 |
+| --- | --- |
+| `whiteboard-editor/src/collab/current-view-context.ts` | 删掉。 |
+| `whiteboard-editor/src/collab/comments.ts` | 不再另外登记。 |
+| `runtime/src/capabilities.ts` | `CommentsCapability` 去掉 `describeView`；`FocusCapability.watch` 写明交给助手时也会问。 |
+
+## 2026-12-27：网页自己记住的东西，框里这一半
+
+启动时给了记着的那一份，网页的 `localStorage` 从那儿接着，改了哪几项告诉页面，别处改了的也换进来。不给的（白板的网页卡片）照旧只在内存里。
+
+路径相对 `packages/`。
+
+| 文件 | 改动 |
+| --- | --- |
+| `editor-kit/src/frame/boot.ts` | `BootGift` 加 `kept`、`room`。改动头一次马上说，之后隔 100 毫秒；答滚到哪、把话交给手以前先说完；放不下时只说一声。别处改的换进来，照浏览器的规矩发 `storage`，自己还没交到的几项不盖。 |
+| `editor-kit/src/frame/talk.ts` | 口子上多一种 `kept`，两头各一句。 |
+| `editor-kit/src/frame/run.ts` | `giftFor` 收 `kept`、`room`；`FrameEvents.kept`、`FrameRun.tellKept`。 |
+| `editor-kit/src/chrome/{index,mount,styles}.ts` | 名字那一层多一行「清掉网页记住的东西」，宿主给了 `FileFacts.kept` 才有。 |

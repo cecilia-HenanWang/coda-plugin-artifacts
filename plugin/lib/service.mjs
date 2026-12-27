@@ -8,6 +8,9 @@
 //   GET  /files/<编号>/focus       { rev, point }：助手正指着的几处，没有为 null；变了时事件流里推 { type: 'focus', rev }
 //   POST /files/<编号>/focus       { view, n, session, visible, idle, version?, old?, trying?, seeing?, selected? } 或 { view, n, gone: true } → { rev }：这个画面正看着哪、选着什么
 //   POST /files/<编号>/focus/clear { point } → { rev }：人收掉助手指着的
+//   GET  /files/<编号>/kept        { rev, cleared, items, state }：网页自己记住的东西（kept.mjs，只有网页有）；存了、清了时事件流里推 { type: 'kept', by: 画面 }，不带内容
+//   POST /files/<编号>/kept        { view, n, cleared, set?, drop?, state?, over? } → { rev, cleared, stale?, over? }：按项存
+//   POST /files/<编号>/kept/clear  { view } → { rev, cleared }：清掉
 //   GET  /files/<编号>/comments    { rev, threads, followed? }：批注线程
 //   GET  /files/<编号>/proposals   { rev, proposals }：助手给的可调面板；有增减、被采纳、报了问题时事件流里推 { type: 'proposals', rev }
 //   GET  /files/<编号>/proposals/<方案编号>/adoptions  { adoptions: [{ operation, version }] }：这块面板的全部采纳，取自版本记录
@@ -45,6 +48,7 @@ import { formatNamed } from './formats/index.mjs';
 import { createFrames } from './frames.mjs';
 import { changesSince, notesOf, withSummary } from './changes.mjs';
 import { checkVersion, documentAt, groupOf, groupVersions, readHistory, stateAt, withInputs } from './history.mjs';
+import { keptFor } from './kept.mjs';
 import { createPages } from './pages.mjs';
 import { createTucked } from './tucked.mjs';
 import { proposalsFor } from './proposals.mjs';
@@ -274,7 +278,7 @@ async function viewSeen(seen, state, id, { session, version }) {
 }
 
 /** `proposals`：方案的存储（proposals.mjs），不给就用这个缓冲层的那一份（工具用的同一份）。`tuning`：参数文件接画面（tuning.mjs），不给就没有那几条路由。 */
-export function filesHandler(buffer, comments, state, { proposals = proposalsFor(buffer, state), focus = focusFor(buffer), tuning } = {}) {
+export function filesHandler(buffer, comments, state, { proposals = proposalsFor(buffer, state), focus = focusFor(buffer), kept = keptFor(buffer, state), tuning } = {}) {
   const runtime = runtimeFor(buffer, state);
   const frames = createFrames({ state });
   const pages = createPages({ buffer, state, frames });
@@ -316,6 +320,7 @@ export function filesHandler(buffer, comments, state, { proposals = proposalsFor
         if (request.method === 'POST' && rest.length === 1 && Object.hasOwn(LIVE_ACTIONS, rest[0])) return json(await LIVE_ACTIONS[rest[0]](tuning, id, await readBody(request)));
       }
       if (files === 'files' && action === 'focus' && rest.length === 1 && rest[0] === 'clear' && request.method === 'POST') return json(focus.clear(id, (await readBody(request)).point));
+      if (files === 'files' && action === 'kept' && rest.length === 1 && rest[0] === 'clear' && request.method === 'POST') return json(await kept.clear(id, await readBody(request)));
       if (files === 'files' && action === 'history') return json(await history(buffer, state, id, request, rest));
       if (files === 'files' && action === 'proposals' && rest.length === 2 && rest[1] === 'trouble' && request.method === 'POST') return json(await proposals.trouble(id, decodeURIComponent(rest[0]), await readBody(request)));
       if (files === 'files' && action === 'proposals' && rest.length === 2 && rest[1] === 'seen' && request.method === 'POST') return json(await proposals.see(id, decodeURIComponent(rest[0])));
@@ -336,6 +341,7 @@ export function filesHandler(buffer, comments, state, { proposals = proposalsFor
           await readMeta(state, id); // 核对编号：别给没有的文件记一份
           return json(request.method === 'GET' ? focus.current(id) : focus.report(id, await readBody(request)));
         }
+        if (action === 'kept' && ['GET', 'POST'].includes(request.method)) return json(await (request.method === 'GET' ? kept.read(id) : kept.save(id, await readBody(request))));
         if (request.method === 'GET' && action === 'comments') {
           const { threads, ...rest } = await comments.list(id);
           return json({ ...rest, threads: await Promise.all(threads.map((one) => comments.forView(id, one))) });

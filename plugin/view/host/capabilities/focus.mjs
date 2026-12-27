@@ -197,6 +197,13 @@ export function connectFocus({ id, view, session, link = createLink(), recipient
   const nameOf = (from) => recipients?.get().options.find((one) => one.id === from)?.label ?? sessionName(from);
 
   return {
+    /** 这一刻正看着哪里，样子同报给模块的；编辑器没登记、还没画出来为 null。只看一眼，不算报。 */
+    now() {
+      const seen = look?.() ?? null;
+      if (!seen) return null;
+      const { seeing = null, selected = null, old = false, trying = null } = seen;
+      return { ...(Number.isInteger(seen.at) ? { version: seen.at } : {}), ...(old ? { old: true } : {}), ...(trying === null ? {} : { trying }), ...fitted({ seeing, selected }) };
+    },
     capability: {
       watch(provide) {
         look = provide;

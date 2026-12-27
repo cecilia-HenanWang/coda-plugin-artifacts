@@ -17,6 +17,7 @@
 // 送达状态：没送到的在左上名字旁写「没送到 N 条」，能重试；逐条的情况在批注里。
 // 文件不在了（status 的 missing）、或模块不认这个文件了、事件流不再重连（db.mjs 的 gone）：栏下写明原因，给「重新打开」和「换一个文件」。
 import { createCarry } from './carry.mjs';
+import { createForget } from './forget.mjs';
 import { said } from './errors.mjs';
 import { deliveryRows } from './delivery-state.mjs';
 import { formatFor } from './formats/index.mjs';
@@ -106,6 +107,7 @@ export function mountShell({ trace, session, signal, generation, go = () => {}, 
   let deliveries = null; // setDeliveries 给的 { watch, refresh, resend }
   let fileId = null; // setFile 给的
   let recent = []; // 最近改过的几个：{ path, name }
+  let forget = null; // 网页记住的东西清掉的那一行（forget.mjs），setKept 之后才有
   let carry = null; // 别的会话里留下的批注和版本（carry.mjs），setFile 之后才有
 
   const showStatus = () => {
@@ -156,10 +158,11 @@ export function mountShell({ trace, session, signal, generation, go = () => {}, 
     // 有原生返回的（iPhone）由客户端画，别处在名字前面放 ‹。
     const from = filename && !nativeBack ? trail?.top() : undefined;
     const waiting = carry?.row();
-    const key = JSON.stringify([next, problem?.text ?? null, Boolean(problem?.retry), recent, from?.name ?? null, waiting ?? null]);
+    const kept = forget?.row();
+    const key = JSON.stringify([next, problem?.text ?? null, Boolean(problem?.retry), recent, from?.name ?? null, waiting ?? null, kept ?? null]);
     if (key === published) return;
     published = key;
-    facts = { ...next, ...(problem ? { problem } : {}), ...(from ? { back: { name: from.name, go: () => back(1) } } : {}), ...(waiting ? { carry: waiting } : {}), recent, open, browse };
+    facts = { ...next, ...(problem ? { problem } : {}), ...(from ? { back: { name: from.name, go: () => back(1) } } : {}), ...(waiting ? { carry: waiting } : {}), ...(kept ? { kept } : {}), recent, open, browse };
     for (const watcher of [...watchers]) watcher(facts);
   }
   // 最近改过的：问不到就留着上一次的。
@@ -296,8 +299,16 @@ export function mountShell({ trace, session, signal, generation, go = () => {}, 
     showStatus();
   }, { signal });
 
-  const showNotice = (text) => {
+  /** 顶上的提示。`act`：带一颗按钮 { label, run }，点了就收起。 */
+  const showNotice = (text, act) => {
     notice.querySelector('.ca-notice-text').textContent = text;
+    const button = notice.querySelector('[data-action="notice"]');
+    button.hidden = !act;
+    button.textContent = act?.label ?? '';
+    button.onclick = act ? () => {
+      notice.hidden = true;
+      act.run();
+    } : null;
     notice.hidden = false;
   };
   // 超过上限、没写进文件：人要知道删短就好。左上那一句放不全，所以另在提示条写全，能关掉；写回去了就收起。
@@ -453,6 +464,11 @@ export function mountShell({ trace, session, signal, generation, go = () => {}, 
       publish();
       loadRecent();
       carry.ask();
+    },
+    /** 网页记住的东西（capabilities/kept.mjs）；别的格式没有，不用叫。 */
+    setKept(kept) {
+      forget = createForget({ kept, signal, changed: publish, tell: showNotice });
+      publish();
     },
     /** file 能力：给编辑器里的外框画左上那一块。 */
     file: {

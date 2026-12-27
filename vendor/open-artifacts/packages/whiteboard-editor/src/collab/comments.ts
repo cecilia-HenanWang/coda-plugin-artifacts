@@ -39,7 +39,6 @@ import { useTool } from '../state/tool.ts';
 import { anchorPlace, areaCommentDraft, isCommentDraft, pointCommentDraft, threadAnchor, type BoardAnchor, type CommentDraft } from './comment-places.ts';
 import { cellAtClient, partDraft, postingWords } from './say-words.ts';
 import { cellPart } from '@openartifactsai/whiteboard-core';
-import { currentSight } from './current-view-context.ts';
 import { noteHanded } from '../services/agent.ts';
 import { boardVersion } from '../services/sync.ts';
 import { openPanel, usePinPanel } from './proposal-panel.ts';
@@ -340,9 +339,6 @@ export function startComments(): () => void {
     // The words and cells comments are on are tinted.
     const same = (): boolean => { const at = boardVersion(); return at !== null && at === comments.placedAt?.(); };
     stops.push(startSaid(boardComments.store, { same, subscribe: useBoard.subscribe }));
-    // What the person has in sight and picked goes with whatever is handed to the agent, as of that moment.
-    const unlook = comments.describeView?.(currentSight);
-    if (unlook) stops.push(unlook);
     stops.push(watchCommentPresses());
   }
 

@@ -30,8 +30,9 @@ import { focusFor, MAX_SPOTS, sayOf } from './focus.mjs';
 import { boardFormat } from './formats/board.mjs';
 import { decodeDataUrl, elementForAgent, elementSummary as summary, isImageSource, isUploadSource, orderedIds, uploadSource } from './formats/board-elements.mjs';
 import { formatOf } from './formats/index.mjs';
-import { checkVersion, groupVersions, readHistory, stateAt, submissionAt, withInputs } from './history.mjs';
+import { checkVersion, groupVersions, readHistory, shownAt, stateAt, submissionAt, withInputs } from './history.mjs';
 import { parseItem } from './items.mjs';
+import { keptFor } from './kept.mjs';
 import { createNotices } from './notice.mjs';
 import { reverted } from './proposal/reach.mjs';
 import { checkProposal } from './proposal/schema.mjs';
@@ -121,6 +122,7 @@ export async function registerTools(host, { buffer, comments, proposals = propos
   const recordedFile = (input, session) => buffer.recorded({ session, path: input.file });
   const state = host.stateDir;
   const runtime = runtimeFor(buffer, state);
+  const kept = keptFor(buffer, state);
   // 改动告知和锚点提示（notice.mjs）：读取位置存在状态目录里，和视图的路由共用同一份存储（seen.mjs 的 seenFor）。
   const notices = createNotices({ state, buffer, comments, toolName: host.toolName });
   // 一个文件的某一版（先核对版本在不在）。
@@ -284,7 +286,8 @@ export async function registerTools(host, { buffer, comments, proposals = propos
     async propose(input, session) {
       const { file, thread, at, say, proposalFile, computeFile, startFile, ...direct } = input;
       // 要不要 at、挂在哪、写法说明在哪，都照真正会打开的那个文件的格式（链接指到哪算哪），不看给的名字。先只认出它：写法不对的，不登记、不载入。
-      const { path } = await locateFile(host, state, { session, path: file });
+      // 工作目录也只在这里问一次：方案文件从同一个目录读，下面打开给绝对路径，中途换到别的目录的报 outside_workspace，不会读着这边、改到那边。
+      const { path, checkout } = await locateFile(host, state, { session, path: file });
       const format = formatOf(path);
       if (!format.kit || !format.anchorFor) throw new BufferError('invalid', `${format.labels.file}这种文件还不支持可调的面板。要改就直接改，拿不准的在回复里问人`);
       // 面板挂整份的格式：不用给 at，给了也不看。
@@ -295,7 +298,7 @@ export async function registerTools(host, { buffer, comments, proposals = propos
       if (proposalFile !== undefined && given.length > 0) throw new BufferError('invalid', `方案二选一：给了 proposalFile 就不要再给 ${given.join('、')}`);
       if (proposalFile === undefined && (computeFile !== undefined || startFile !== undefined)) throw new BufferError('invalid', 'computeFile、startFile 要和 proposalFile 一起给（控件写在 proposalFile 里）');
       if (proposalFile === undefined && given.length === 0) throw new BufferError('invalid', '没给方案：直接给 title、controls（和 compute、start、presets），或给 proposalFile');
-      const rest = proposalFile === undefined ? direct : await readProposal((await workspaceOf(host, session)).checkout, { proposalFile, computeFile, startFile });
+      const rest = proposalFile === undefined ? direct : await readProposal(checkout, { proposalFile, computeFile, startFile });
       let panel;
       try {
         panel = checkProposal(rest);
@@ -307,7 +310,7 @@ export async function registerTools(host, { buffer, comments, proposals = propos
         if (more.length === 0) throw error;
         throw new BufferError(error.code, [error.message, ...more].join('。'));
       }
-      const meta = await fileOf({ file: path }, session);
+      const meta = await fileOf({ file: join(checkout, path) }, session);
       const text = say ?? panel.title;
       const readVersion = await runtime.wholeVersionOf(meta.id, session);
       const add = (where) => proposals.add(meta.id, { ...where, session, panel, readVersion, hold: true });
@@ -335,7 +338,6 @@ export async function registerTools(host, { buffer, comments, proposals = propos
         throw error;
       });
       const found = [];
-      const versionAt = (id, version) => readHistory(state, id).then((history) => versionOf(id, version, history)).catch(() => null);
       for (const { id, views } of focus.list()) {
         if (only && only.id !== id) continue;
         // 一时读不出的照样抛：跳过它等于说没有画面开着。
@@ -344,8 +346,8 @@ export async function registerTools(host, { buffer, comments, proposals = propos
         const format = formatOf(meta.path);
         for (const { session: from, away, old, trying, version, at, seeing, selected, lost } of views) {
           // 位置和它照的那一版是一对：只拿那一版的内容说。不知道是哪一版、那一版读不出，就只交行号、编号、原话。
-          const documents = version === null ? null : await versionAt(id, version);
-          found.push({ at, view: {
+          const documents = await shownAt(state, id, version);
+          found.push({ at, id, keeps: format.keeps, view: {
             file: meta.path, ...(version === null ? {} : { version }), ago: Math.max(0, Math.round((Date.now() - at) / 1000)),
             ...(from === session ? { here: true } : {}), ...(away ? { away } : {}), ...(old ? { old } : {}), ...(trying ? { trying } : {}),
             ...(trying && version === null ? { note: `正在试「${trying}」的效果，画面不是任何一版` } : {}),
@@ -354,7 +356,16 @@ export async function registerTools(host, { buffer, comments, proposals = propos
           } });
         }
       }
-      return { open: found.sort((a, b) => b.at - a.at).map(({ view }) => view) };
+      found.sort((a, b) => b.at - a.at);
+      // 网页自己记住的：同一份开着几个画面时，只放在最近动过的那一条上。
+      const told = new Set();
+      for (const one of found) {
+        if (told.has(one.id) || !one.keeps) continue;
+        told.add(one.id);
+        const remembered = await kept.forAgent(one.id);
+        if (remembered) one.view.kept = remembered;
+      }
+      return { open: found.map(({ view }) => view) };
     },
     // 只指：在开着这份文件的画面上亮出几处。全找得到才亮；一处一个锚，好一处一处地收。
     async point(input, session) {
