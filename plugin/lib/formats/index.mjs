@@ -63,6 +63,7 @@
 // - anchorFor(ids, documents)（收方案的格式要有）→ 助手给面板、要新开批注时的锚点 { anchor, label, location }（anchor、label、location 照批注线程的同名字段）。
 //   ids 是 propose 的 at：这种格式里指一处的写法（白板是元素编号，Markdown、网页是原文片段）。指不到时回答 { missing: [编号] }，
 //   或自己抛写明原因的 BufferError（原文出现多次这类 missing 说不清的）。报错里怎么叫这些东西由 labels.at、labels.atMany 给；
+// - wholePanel（可选）→ 面板挂在整份上的格式：新开的那条批注的锚 { anchor, label, location }。propose 不用给 at，给了也不看；没有它的格式照 anchorFor；
 // - panelGuide（可选，有 kit 时用）→ 面板写法的说明在哪：propose 收到写错的面板时接在原因后面；
 // - proposalHint(toolName)（可选，有 kit 时用）→ 批注的来信里多的一句：可以给一块能调的面板、用哪个工具、写法在哪；
 // - editHint → 知会（批注、提问）的最后一行，教 agent 用哪些工具改这类文件，一行字符串（白板：读写白板的工具名和 ifMatch 的用法）；

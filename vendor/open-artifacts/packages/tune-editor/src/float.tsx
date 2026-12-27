@@ -183,7 +183,7 @@ function model({ params, proposals, live, comments }: Caps, host: FloatHost): Mo
     lit = new Set(keys);
     const listed = proposals.list();
     const all = (proposals.shelf()?.panels ?? []).map(({ id, thread }) => ({
-      id, controls: listed.find((one) => one.id === id)?.controls.map((one) => one.id) ?? [], about: keysOf(threads.find((one) => one.id === thread)?.anchor ?? ''),
+      id, controls: listed.find((one) => one.id === id)?.controls.map((one) => one.id) ?? [], about: keysOf(threads.find((one) => one.id === thread)),
     }));
     const to = panelFor(keys, all, dock.current());
     if (to !== null && to !== dock.current()) dock.open(to);

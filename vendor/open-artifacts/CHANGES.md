@@ -8,6 +8,15 @@
 - 原有的版权声明、`LICENSE`、`NOTICE` 不动。构建产物（`plugin/view/editor/`、`plugin/view/editor-markdown/`、`plugin/view/editor-html/`、`plugin/view/editor-tune/`、`plugin/lib/oa/`）带上 `LICENSE`、`NOTICE`；本清单整个插件只带一份，在 `plugin/lib/oa/`。编辑器产物的每个 .js、.css 开头另有一段 `/*!` 许可证注释。
 - 核对哪些文件改过：`git diff --stat 5f66412 -- vendor/open-artifacts/packages`（5f66412 是开始直接修改前的最后一个提交，那时 `packages/` 与上游逐字节一致）。
 
+## 2026-12-27：参数页先收起来
+
+路径相对 `packages/`。
+
+| 文件 | 改动 |
+| --- | --- |
+| `tune-editor/src/{talk,anchors,page,list,tune,focus,main}.ts`、`{TalkView,float}.tsx`、`chrome/{editor,tools}.ts`、`styles.css` | 清单的行上不能再开批注：去掉行尾的标记、贴着选中行的 `说一句` 和 `调整`、贴着行的卡片，右上藏标记的眼睛跟着没有。批注都说整份，在右上「批注」里写、里看。旧的行批注照整份的列，写明「说的是参数 X」（`anchors.ts` 的 `aboutOf`，读线程的 `location.keys`）；以前写在行上、没发出去的字归到整份那一框。旧面板归哪几个参数照样认。选中行、就地改、看旧版本时的「恢复这一个」照旧。 |
+| `editor-kit/src/chrome/README.md`、`swipe.ts` | 四层里的「领域层」改叫「对象层」，只有字。 |
+
 ## 2026-12-26：参数页（`.tune`）
 
 路径相对 `packages/`。

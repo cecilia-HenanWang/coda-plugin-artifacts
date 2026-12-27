@@ -29,7 +29,7 @@ import { readMeta, registeredFile, workspaceOf } from './files.mjs';
 import { focusFor, MAX_SPOTS, sayOf } from './focus.mjs';
 import { boardFormat } from './formats/board.mjs';
 import { decodeDataUrl, elementForAgent, elementSummary as summary, isImageSource, isUploadSource, orderedIds, uploadSource } from './formats/board-elements.mjs';
-import { formatOf } from './formats/index.mjs';
+import { formatFor, formatOf } from './formats/index.mjs';
 import { checkVersion, groupVersions, readHistory, stateAt, submissionAt, withInputs } from './history.mjs';
 import { parseItem } from './items.mjs';
 import { createNotices } from './notice.mjs';
@@ -55,7 +55,7 @@ const panelGuideOf = (file) => {
 };
 /** 一块面板新开批注时最多指着几处。 */
 const MAX_AT = 50;
-/** propose 回答里链接旁边的话（技能 tune）。 */
+/** propose 回答里链接旁边的话。 */
 const LINK_NOTE = '把 PORT 换成开发服务器的端口，写进给人的回复；页面不在根路径时另加 &to=/路径。人第一次打开要在参数页点「允许」，你不能替人点';
 /** 连着这么多次因为别人在改没写成，就要助手停下来告诉人。 */
 const IMAGE_HINT = '图片的 src 要是图片的 data URL，不能写 read 给的摘要。改位置、大小、裁剪用 update，只给要改的字段，不带 src；换图才在 src 写新图片的 data URL';
@@ -146,6 +146,16 @@ export async function registerTools(host, { buffer, comments, proposals = propos
     for (const { version } of made) spans.push({ before: await stateAt(state, id, version - 1, history), after: await stateAt(state, id, version, history) });
     const now = (await buffer.snapshot(id)).documents;
     return reverted(spans, new Map(now.map(({ path, data }) => [path, data])));
+  };
+
+  /** 照 propose 的 at 新开一条批注：锚在哪。 */
+  const anchorOf = async (id, format, at) => {
+    const ids = [...new Set([at].flat())];
+    if (ids.length === 0 || ids.length > MAX_AT || !ids.every((one) => typeof one === 'string' && one !== '')) throw new BufferError('invalid', `at 应为一个${format.labels.at}或 1～${MAX_AT} 个${format.labels.atMany}`);
+    const { documents } = await buffer.snapshot(id, { checkDisk: true });
+    const anchor = format.anchorFor(ids, new Map(documents.map((doc) => [doc.path, doc.data])));
+    if (anchor.missing) throw new BufferError('not_found', `at 里的${format.labels.entity}不存在：${oneLine(anchor.missing.join('、'), 300)}。先读一下现在有哪些，什么都没记`);
+    return anchor;
   };
 
   // 面板是读批注时附带的：方案记录读不了只是这次不带，不让读批注失败。
@@ -281,7 +291,9 @@ export async function registerTools(host, { buffer, comments, proposals = propos
     // 不核对依据：读到的版本旧了也收，面板打开时按现在的样子算，别人改了什么由附带的告知说。
     async propose(input, session) {
       const { file, thread, at, say, proposalFile, computeFile, startFile, ...direct } = input;
-      if ((thread === undefined) === (at === undefined)) throw new BufferError('invalid', 'thread 和 at 要给一个、也只给一个：回一条批注用 thread，在元素上新开一条用 at');
+      // 面板挂整份的格式：不用给 at，给了也不看。
+      const whole = formatFor(String(file))?.wholePanel;
+      if (thread !== undefined ? at !== undefined : at === undefined && !whole) throw new BufferError('invalid', 'thread 和 at 要给一个、也只给一个：回一条批注用 thread，在元素上新开一条用 at');
       // 方案二选一：直接给，或给工作目录里试过的那份文件。读进来之后两条路一样，存的是内容。
       const given = Object.keys(direct).filter((key) => direct[key] !== undefined && direct[key] !== null);
       if (proposalFile !== undefined && given.length > 0) throw new BufferError('invalid', `方案二选一：给了 proposalFile 就不要再给 ${given.join('、')}`);
@@ -312,11 +324,7 @@ export async function registerTools(host, { buffer, comments, proposals = propos
         // 结果没登记的说明照给；改了面板重给、采纳仍归原来那一条的，没有要说的。
         result = { proposal: attached.id, thread: threadId, item: attached.item, ...(notice && attached.item === null ? { notice } : {}) };
       } else {
-        const ids = [...new Set([at].flat())];
-        if (ids.length === 0 || ids.length > MAX_AT || !ids.every((id) => typeof id === 'string' && id !== '')) throw new BufferError('invalid', `at 应为一个${format.labels.at}或 1～${MAX_AT} 个${format.labels.atMany}`);
-        const { documents } = await buffer.snapshot(meta.id, { checkDisk: true });
-        const anchor = format.anchorFor(ids, new Map(documents.map((doc) => [doc.path, doc.data])));
-        if (anchor.missing) throw new BufferError('not_found', `at 里的${format.labels.entity}不存在：${oneLine(anchor.missing.join('、'), 300)}。先读一下现在有哪些，什么都没记`);
+        const anchor = whole ?? await anchorOf(meta.id, format, at);
         const { thread: created, attached } = await comments.agentCreate(meta.id, { ...anchor, text }, { attach: ({ thread: threadId }) => add({ thread: threadId, item: null }) });
         result = { proposal: attached.id, thread: created.id, item: null };
       }

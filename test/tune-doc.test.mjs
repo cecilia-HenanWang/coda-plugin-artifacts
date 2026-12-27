@@ -1,5 +1,6 @@
-// 参数文件面板的说明书（skills/tune/references/tweak-panel.md）：要短，控件的字段不走样，照抄的例子真的能交、能跑，写着的规矩和代码一致。
+// 参数文件面板的说明书（docs/tune/references/tweak-panel.md，先不随插件发）：要短，控件的字段不走样，照抄的例子真的能交、能跑，写着的规矩和代码一致。
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -10,15 +11,18 @@ import { createRunner } from '../plugin/lib/proposal/sandbox.mjs';
 import { CONTROL_KINDS, checkProposal, defaultInputs } from '../plugin/lib/proposal/schema.mjs';
 import { presetProblems } from '../plugin/lib/proposal/tryout.mjs';
 import { PLUGIN } from './support/mock-coda.mjs';
-import { SKILL_DIR, guide, panel, params, skill } from './support/tune-example.mjs';
+import { guide, panel, params, skill } from './support/tune-example.mjs';
 
 const { file, at, say, ...proposal } = panel;
 const docs = Object.fromEntries(Object.entries(params).map(([name, value]) => [`keys/${name}`, { value }]));
 
-test('写错面板时指过去的那份在；技能里也指着它；不超过 110 行', async () => {
-  const [, path] = /技能 tune 的 (\S+)$/.exec(tuneFormat.panelGuide);
-  assert.equal(await readFile(join(SKILL_DIR, path), 'utf8'), guide);
-  assert.ok(skill.includes(path));
+test('不随插件发，给助手的话里也不提它；说明书里指着面板那一份；不超过 110 行', async () => {
+  const { contributes } = JSON.parse(await readFile(join(PLUGIN, 'package.json'), 'utf8'));
+  assert.deepEqual(contributes.skills, ['skills/board', 'skills/markdown', 'skills/html']);
+  assert.equal(existsSync(join(PLUGIN, 'skills', 'tune')), false);
+  assert.equal(tuneFormat.panelGuide, undefined);
+  assert.doesNotMatch(tuneFormat.proposalHint((_kind, operation) => operation), /技能|at 填/);
+  assert.ok(skill.includes('references/tweak-panel.md'));
   assert.ok(guide.trimEnd().split('\n').length <= 110);
 });
 

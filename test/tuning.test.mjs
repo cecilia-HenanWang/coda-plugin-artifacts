@@ -90,10 +90,32 @@ test('propose 的回答带现成的链接，助手只填端口；白板的回答
   assert.equal(answer.live.problem, undefined);
   const threads = await env.call('threads', { file: 'feel.tune' });
   assert.equal(threads.threads[0].panel, true);
-  assert.deepEqual(threads.threads[0].keys, ['gravity', 'jumpSpeed']);
+  assert.equal(threads.threads[0].keys, undefined, '给了旧写法的参数名，照样挂在整份上');
   const board = await env.call('propose', { file: 'board.board.json', at: 'n-goal', title: '挪', controls: [{ id: 'x', kind: 'slider', label: 'x', min: 0, max: 1, value: 0 }], compute: '() => []' })
     .catch((error) => ({ error }));
   assert.equal(board.live, undefined);
+});
+
+test('不给 at 也能交面板：挂在整份上，信里念整份，采纳写得进；thread 和 at 都给照旧不收，别的格式照旧要给', async (t) => {
+  const env = await start(t);
+  const { at: _at, ...rest } = PANEL;
+  const answer = await env.call('propose', rest);
+  const { thread } = await env.call('thread', { file: 'feel.tune', thread: answer.thread });
+  assert.deepEqual([thread.anchor, thread.label, thread.location], ['', '整份参数', {}]);
+  const old = await env.call('propose', { ...rest, at: ['gravity', '早就没有的'] });
+  assert.deepEqual((await env.call('thread', { file: 'feel.tune', thread: old.thread })).thread.location, {});
+  await assert.rejects(env.call('propose', { ...rest, at: 'gravity', thread: answer.thread }), { code: 'invalid' });
+  await assert.rejects(env.call('propose', { ...rest, file: 'board.board.json' }), { code: 'invalid' });
+
+  const id = await env.open();
+  const before = await env.snapshot(id);
+  const { proposals } = await env.ok('GET', `/files/${id}/proposals`);
+  const panel = proposals.find((one) => one.id === answer.proposal);
+  const inputs = { gravity: 2600, height: 107, crisp: 0 };
+  const writes = diffWrites(env.docsOf(before), { ...env.docsOf(before), ...Object.fromEntries(await computed(t, panel, env.docsOf(before), inputs)) });
+  await env.ok('POST', `/files/${id}/commit`, { session: 's1', basis: { kind: 'artifact', version: before.version }, operation: 'c-1', proposal: panel.id, inputs, writes });
+  await main.buffer.flush(id);
+  assert.equal(JSON.parse(await env.file()).gravity, 2600);
 });
 
 test('整条：点允许 → 页面拿到值 → 试着调 → 采纳成版本 → 撤销、恢复，页面跟着回去', async (t) => {

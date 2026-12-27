@@ -1,11 +1,11 @@
 // 参数页（.tune）的测试台：真的插件模块和转发口、真的视图、本机无头 Chrome。旁边再开一页当运行中的画面：一个真的小网页，
-// 照技能 tune 里那两行接线，经转发口打开。外框和别的测试台共用一份（harness-host.mjs）。
+// 照 docs/tune/SKILL.md 里那两行接线，经转发口打开。外框和别的测试台共用一份（harness-host.mjs）。
 //   node scripts/harness-tune.mjs                  Mac 的尺寸
 //   node scripts/harness-tune.mjs --size=320x700   换一个尺寸
 //   node scripts/harness-tune.mjs --ios            iPhone 的尺寸
 //   node scripts/harness-tune.mjs --quick [--ios]  只跑要紧的几步（清单在 harness-quick.mjs，项目检查跑的就是它）
 // 画面用软件渲染，HARNESS_GPU=1 用这台机器的显卡（和 harness.mjs 一样）。
-// 一条走到底：端口被占 → 没有画面 → 不接、点头 → 拖动画面跟着变 → 采纳 → 撤销 → 就地改 → 重新载入 → 助手问、指 → 在画面里选 → 批注 → 画面没用到、没跟上 → 另一处在试
+// 一条走到底：端口被占 → 没有画面 → 不接、点头 → 拖动画面跟着变 → 采纳 → 撤销 → 就地改 → 重新载入 → 助手问、指 → 在画面里选 → 对整份说、旧的行批注 → 画面没用到、没跟上 → 另一处在试
 // → 看旧版本 → 浮窗（弹到画面上、让开画面、拖着挪、在画面里选、采纳、带着数回来、自己收掉）→ 接着另一份、换回来 → 画面关了。截图在 .cache/harness-tune/<名字>/。
 // 都是真的点、真的拖。测不到的：WebKit、真机键盘、网页预览里两页同时在不在、浮窗真的盖不盖得住网页预览（这里是照客户端的规矩摆在画面那一页上的一个框）。
 import assert from 'node:assert/strict';
@@ -18,7 +18,7 @@ import * as plugin from '../plugin/main.mjs';
 import { GRACE_MS } from '../plugin/lib/focus.mjs';
 import { ARTIFACT_KIND } from '../plugin/lib/tools.mjs';
 import { launch } from './cdp.mjs';
-import { chromeTools, openTunePanel } from './chrome-steps.mjs';
+import { chromeTools } from './chrome-steps.mjs';
 import { ENTRY, FLOAT_ENTRY, TYPES, entryHtml, floatScript, hostPage, relay } from './harness-host.mjs';
 import { QUICK_STEPS } from './harness-quick.mjs';
 
@@ -294,14 +294,37 @@ const openGame = async () => {
 };
 const versions = async () => (await agent('versions', { file: FILE })).versions.length;
 const blockOpen = () => ev(`Boolean(document.querySelector('.ca-chrome [data-block="tune"]')?.getClientRects().length)`);
+/** 从右上开「调整」，停在助手刚交的那一块。 */
 const openPanel = async () => {
-  await openTunePanel({ press: click, has: async (selector) => (await each(selector)).length > 0, until }, 'tune', thread, proposal);
+  if (!(await blockOpen())) await click('.ca-chrome .cc-tr [data-id="tune"]');
+  await until('面板开了', async () => (await each('[data-tune-panel]')).length > 0);
+  const tab = `.ca-chrome [data-block="tune"] [data-id="${proposal}"]`;
+  if ((await each(tab)).length > 0) await click(tab);
   await until('面板里有滑杆', async () => (await each('[data-tune-panel] [role="slider"]')).length === 2);
 };
-/** 看着旧版本时没有标记，从右上开。 */
-const openPanelFromCorner = async () => {
-  await click('.ca-chrome [data-opens="tune"]');
-  await until('面板里有滑杆', async () => (await each('[data-tune-panel] [role="slider"]')).length === 2);
+const SAY = '[data-comments-composer] textarea';
+/** 右上「批注」，焦点放进最上面「对整份参数说一句」那个框。 */
+const openTalk = async () => {
+  if ((await each(SAY)).length === 0) await click('.ca-chrome .cc-tr [data-id="comments"]');
+  await click(SAY);
+  await until('写字的框', async () => (await each(SAY, '(node) => node.getRootNode().activeElement === node')).includes(true));
+};
+/** 对整份说一句、先记下，再从列表里点开它的卡片。 */
+const sayWhole = async (words, part) => {
+  await openTalk();
+  await frame.type(words);
+  await click('[data-comments-composer] [data-cds-part=keep]');
+  await openCard(part);
+};
+const openCard = async (part) => {
+  if ((await each(SAY)).length === 0) await click('.ca-chrome .cc-tr [data-id="comments"]');
+  const at = await until(`列表里有「${part}」`, async () => (await each('[data-comment-row]', '(node) => [node.dataset.commentRow, node.innerText]')).find(([, text]) => text.includes(part))?.[0]);
+  await click(`[data-comment-row="${at}"]`);
+  await until('卡片开了', async () => (await cards()).some((one) => one.includes(part)));
+  return at;
+};
+const allResolved = async () => {
+  for (const { id } of (await agent('threads', { file: FILE })).threads) if (id !== thread) await agent('resolve', { file: FILE, thread: id });
 };
 /** 把正在打字的框清空。 */
 const clear = async () => {
@@ -482,23 +505,20 @@ step('open', '打开：清单照文件里的先后，画面那一行说还没有
   return `编辑器 ${(own / 1000).toFixed(1)} KB，打开这一页一共 ${(total / 1000).toFixed(1)} KB、${files.length} 个文件（没压缩）`;
 });
 
-step('drafts', '写到一半的话：「想怎么调」、一行上的批注，重新载入都还在；清空了就不再冒出来', async () => {
+step('drafts', '写到一半的话：「想怎么调」、对整份说的，重新载入都还在；清空了就不再冒出来', async () => {
   const wish = '[data-tune-panel] .cds-tune-wish';
   await click('.ca-chrome [data-opens="tune"]');
   await click(wish);
   await frame.type('落地重一点');
   await click('[data-id="close-block"]');
-  await click('[data-key="shake"] .tn-name');
-  await click('.ca-chrome .cc-pop:not([hidden]) [data-id="say"]');
-  await until('写字的框', async () => (await each('textarea', '(node) => node.getRootNode().activeElement === node')).includes(true));
+  await openTalk();
   await frame.type('抖得太久');
   await until('存了底', () => JSON.stringify(kept ?? '').includes('抖得太久') && JSON.stringify(kept).includes('落地重一点'));
   await visit();
-  await click('[data-key="shake"] .tn-mark.tn-draft');
-  await until('批注的字还在', async () => (await each('textarea', '(node) => node.value')).includes('抖得太久'));
+  await openTalk();
+  await until('批注的字还在', async () => (await each(SAY, '(node) => node.value')).includes('抖得太久'));
   await clear();
-  await escape();
-  await until('没有草稿了', () => ev(`!document.querySelector('.tn-mark.tn-draft')`));
+  await chrome.closeAll();
   await click('.ca-chrome [data-opens="tune"]');
   await until('「想怎么调」的字还在', async () => (await each(wish, '(node) => node.value'))[0] === '落地重一点');
   await shot('想怎么调还在');
@@ -507,7 +527,6 @@ step('drafts', '写到一半的话：「想怎么调」、一行上的批注，�
   await click('[data-id="close-block"]');
   await until('那一格也清了', () => !kept?.words?.length);
   await visit();
-  assert.equal(await ev(`Boolean(document.querySelector('.tn-mark'))`), false);
   assert.deepEqual(await each(wish, '(node) => node.value'), []);
 });
 
@@ -597,7 +616,7 @@ step('allow', `${IOS ? '在浮窗里点「允许」' : '点「允许」'}：画�
   await shot('接着');
 });
 
-step('panel', '批注标记旁边开「调整」，拖动：画面当场跟着变，清单写着 1800 → 3000、没变的变淡；文件不动，不成版本', async () => {
+step('panel', '右上开「调整」，拖动：画面当场跟着变，清单写着 1800 → 3000、没变的变淡；文件不动，不成版本', async () => {
   const before = await versions();
   await openPanel();
   const { block, page: all, root } = await until('内容让开了', async () => { const now = await chrome.boxes(); return now.block && now.root.h + (WIDTH < 640 ? now.block.h : 0) <= now.page.h && now; });
@@ -770,15 +789,13 @@ step('pick', '在画面里选：登记了才有这一颗；点中叠着的两样
   await sleep(600);
   assert.deepEqual((await screen.evaluate('window.heard')).filter((one) => !/move/.test(one)), [], '游戏收到了那一下');
   await shot('点到了');
-  const covers = await ev(`(() => { const pop = document.querySelector('.ca-chrome .cc-pop:not([hidden])').getBoundingClientRect(); return [...document.querySelectorAll('.tn-picked, .tn-part')].filter((one) => { const box = one.getBoundingClientRect(); return Math.min(box.bottom, pop.bottom) - Math.max(box.top, pop.top) > 1; }).map((one) => one.innerText); })()`);
-  assert.deepEqual(covers, [], '「说一句」压在点到的几行上');
+  assert.equal(await ev(`Boolean(document.querySelector('.ca-chrome .cc-pop:not([hidden])'))`), false, '选中的几行旁边贴出了东西');
   await click('.tn-part', '箱子');
   await until('换成箱子的', async () => (await rowsWith('tn-picked')).join() === 'shake,hitstop');
   // 选完了，点按照常归游戏。
   await screen.click(...SPOTS.both);
   await until('游戏照常收到', async () => { const heard = await screen.evaluate('window.heard'); return ['stage pointerdown', 'window pointerup', 'document click'].every((one) => heard.includes(one)); });
   assert.deepEqual(await rowsWith('tn-picked'), ['shake', 'hitstop'], '没在选的时候点画面，参数页跟着动了');
-  // 「说一句」贴在点到的几行下面，压着紧挨着的那一行：点远一点的。
   await click('[data-key="offset"] .tn-name');
   await until('点了别的行，名字收了', async () => (await names()).length === 0);
   await click('[data-key="offset"] .tn-name');
@@ -833,94 +850,38 @@ step('pick-nothing', '没写归谁管的只有名字；没登记的地方说一�
   assert.equal((await live()).text, '画面接上了');
 });
 
-step('say', '点到以后「说一句」：批注挂在管它的几个参数上，助手读得到是从「主角」点过来的；标记点开、处理掉就收', async () => {
-  await startPicking();
-  await screen.click(...SPOTS.both);
-  await until('亮着', async () => (await rowsWith('tn-picked')).length === 3);
-  await click('.ca-chrome .cc-pop:not([hidden]) [data-id="say"]');
-  await until('写字的框', async () => (await each('textarea', '(node) => node.getRootNode().activeElement === node')).includes(true));
-  assert.deepEqual(await rowsWith('tn-picked'), ['gravity', 'jumpSpeed', 'coyote'], '写的时候看不出说的是哪几个');
-  await frame.type('落地太软');
-  await shot('说一句');
-  await click('[data-cds-part=keep]');
-  const made = await until('存下了', async () => (await agent('threads', { file: FILE, status: 'all' })).threads.find((one) => JSON.stringify(one).includes('落地太软')));
-  assert.deepEqual((await agent('thread', { file: FILE, thread: made.id })).thread.location, { keys: ['gravity', 'jumpSpeed', 'coyote'], from: '主角' });
-  await until('卡片是这一条', async () => (await cards()).some((one) => one.includes('落地太软')));
-  await escape();
-  await until('卡片收了', async () => (await cards()).length === 0);
-  // 头一行归还没采纳的面板；这一条另挂一行看。
+step('say', '行上开不出批注；旧的行批注在全部批注里当作整份上的列，写明说的是哪几个参数，能回、能处理；助手读得到', async () => {
   await click('[data-key="trail"] .tn-name');
-  await click('.ca-chrome .cc-pop:not([hidden]) [data-id="say"]');
-  await until('写字的框', async () => (await each('textarea', '(node) => node.getRootNode().activeElement === node')).includes(true));
-  await frame.type('先关掉');
-  await click('[data-cds-part=keep]');
-  await until('卡片是这一条', async () => (await cards()).some((one) => one.includes('先关掉')));
+  await until('选中了', async () => (await rowsWith('tn-picked')).join() === 'trail');
+  await sleep(300);
+  assert.deepEqual(await ev(`[document.querySelectorAll('.ca-chrome .cc-pop:not([hidden])').length, [...document.querySelectorAll('.ca-chrome [data-id="marks"]')].filter((eye) => eye.getClientRects().length).length, [...document.querySelectorAll('.tn-row')].filter((row) => row.children.length !== 2).length]`), [0, 0, 0], '行上还有批注的东西');
   await escape();
-  await until('卡片收了', async () => (await cards()).length === 0);
-  await click('[data-key="trail"] .tn-mark');
-  await until('点标记开了卡片', async () => (await cards()).some((one) => one.includes('先关掉')));
-  await shot('批注');
-  // 写了一半的：行尾是草稿的标记，点开接着写。
-  await escape();
-  await click('[data-key="hitstop"] .tn-name');
-  await click('.ca-chrome .cc-pop:not([hidden]) [data-id="say"]');
-  await until('写字的框', async () => (await each('textarea', '(node) => node.getRootNode().activeElement === node')).includes(true));
-  await frame.type('还没想好');
-  await escape();
-  await until('写字的框收了', async () => (await each('textarea')).length === 0);
-  await click('[data-key="hitstop"] .tn-mark.tn-draft');
-  await until('字还在', async () => (await each('textarea', '(node) => node.value')).includes('还没想好'));
-  await click('[data-cds-part=keep]');
-  await until('存下了', () => ev(`Boolean(document.querySelector('[data-key="hitstop"] .tn-mark:not(.tn-draft)'))`));
-  await escape();
-  await until('卡片收了', async () => (await cards()).length === 0);
-  await click('[data-key="trail"] .tn-mark');
-  await until('点标记开了卡片', async () => (await cards()).some((one) => one.includes('先关掉')));
+  const post = async (route, body) => (await services.get('files')(new Request(`http://service${route}`, { method: 'POST', body: JSON.stringify(body) }), { caller: { local: true }, signal: new AbortController().signal })).json();
+  const { id } = await post('/open', { session: SESSION, path: FILE, format: 'tune' });
+  const location = { keys: ['gravity', 'jumpSpeed', 'coyote'], from: '主角' };
+  const { thread: old } = await post(`/files/${id}/comments/create`, { anchor: '', label: 'gravity、jumpSpeed、coyote', location, text: '落地太软', session: SESSION });
+  const about = '说的是参数 gravity、jumpSpeed、coyote';
+  await openTalk();
+  await until('列表里写明说的是哪几个', async () => (await each('[data-comment-row]', '(node) => node.innerText.replace(/\\s+/g, " ")')).some((one) => one.includes('落地太软') && one.includes(`整份参数 · ${about}`)));
+  await openCard('落地太软');
+  assert.ok((await cards()).some((one) => one.includes(about)), (await cards()).join());
+  await shot('旧的行批注');
+  await click('[data-comment-card] textarea');
+  await frame.type('再硬一点');
+  await click('[data-comment-card] [data-cds-part=keep]');
+  await until('回上了', async () => (await agent('thread', { file: FILE, thread: old.id })).thread.messages.length === 2);
   await click('[data-comment-resolve]');
-  await until('处理掉了，标记收了', () => ev(`!document.querySelector('[data-key="trail"] .tn-mark')`));
+  const { thread: done } = await until('处理掉了', async () => { const now = await agent('thread', { file: FILE, thread: old.id }); return now.thread.status === 'resolved' && now; });
+  assert.deepEqual(done.location, location);
+  await escape();
+  await sayWhole('整体再轻一点', '整体再轻一点');
+  const made = await until('存下了', async () => (await agent('threads', { file: FILE })).threads.find((one) => JSON.stringify(one).includes('整体再轻一点')));
+  assert.deepEqual((await agent('thread', { file: FILE, thread: made.id })).thread.location, {});
+  await shot('对整份说一句');
+  await allResolved();
   await chrome.closeAll();
   if ((await cards()).length > 0) await escape();
   await until('卡片收了', async () => (await cards()).length === 0);
-});
-
-step('marks', '开着一条点另一条的标记：换成那一条，不会一起收掉；右上的眼睛藏起标记，再点回来', async () => {
-  const marks = () => ev(`document.querySelectorAll('.tn-mark').length`);
-  for (const [key, words] of [['music', '换一首'], ['offset', '往左一点']]) {
-    await click(`[data-key="${key}"] .tn-name`);
-    await click('.ca-chrome .cc-pop:not([hidden]) [data-id="say"]');
-    await until('写字的框', async () => (await each('textarea', '(node) => node.getRootNode().activeElement === node')).includes(true));
-    await frame.type(words);
-    await click('[data-cds-part=keep]');
-    await until('卡片是这一条', async () => (await cards()).some((one) => one.includes(words)));
-    await escape();
-    await until('卡片收了', async () => (await cards()).length === 0);
-  }
-  await click('[data-key="hitstop"] .tn-mark');
-  await until('开了头一条', async () => (await cards()).some((one) => one.includes('还没想好')));
-  await click('[data-key="shake"] .tn-name'); // 点旁边收掉，再连着点两条
-  await until('收了', async () => (await cards()).length === 0);
-  const lone = (words) => until(`只开着「${words}」`, async () => { const now = await cards(); return now.length === 1 && now[0].includes(words) || Promise.reject(new Error(now.join())); });
-  const press = (key) => ev(`document.querySelector('[data-key="${key}"] .tn-mark').click()`); // 卡片可能正盖着那一行
-  await press('music');
-  await lone('换一首');
-  await press('offset');
-  await lone('往左一点');
-  await press('music');
-  await sleep(200);
-  await lone('换一首');
-  await escape();
-  await until('卡片收了', async () => (await cards()).length === 0);
-  await chrome.closeAll();
-
-  const before = await marks();
-  assert.ok(before >= 3);
-  await click('.ca-chrome .cc-tr [data-id="marks"]');
-  await until('标记都收了', async () => (await marks()) === 0);
-  await shot('藏了标记');
-  await click('.ca-chrome .cc-tr [data-id="marks"]');
-  await until('标记回来了', async () => (await marks()) === before);
-  for (const { id } of (await agent('threads', { file: FILE })).threads) if (id !== thread) await agent('resolve', { file: FILE, thread: id });
-  await until('只剩面板那一颗', async () => (await marks()) === 1);
 });
 
 step('comments', '右上「批注」、名字那一层：和白板、文档一样', async () => {
@@ -930,12 +891,8 @@ step('comments', '右上「批注」、名字那一层：和白板、文档一�
 });
 
 step('links', '批注里的链接：网页交给系统浏览器，「#参数名」选中那一行，没有这个参数就说一句', async () => {
-  await click('[data-key="trail"] .tn-name');
-  await click('.ca-chrome .cc-pop:not([hidden]) [data-id="say"]');
-  await until('写字的框', async () => (await each('textarea', '(node) => node.getRootNode().activeElement === node')).includes(true));
   // 后面垫一行字：手机上「编辑」点得到的范围往上借了一截，盖着最后一行，链接在那一行会点不到。
-  await frame.type('照[这篇](https://example.com/a)改[抖动](#shake)，还有[旧的](#gone)。别的先不动，等手感定下来以后再回头看这几处，到时候一起改');
-  await click('[data-cds-part=keep]');
+  await sayWhole('照[这篇](https://example.com/a)改[抖动](#shake)，还有[旧的](#gone)。别的先不动，等手感定下来以后再回头看这几处，到时候一起改', '这篇');
   await until('三个都点得开', async () => (await each('[data-comment-card] a[data-link]')).length === 3);
   await click('[data-comment-card] a[data-link]', '这篇');
   await until('交给系统浏览器', () => wentTo.at(-1) === 'https://example.com/a');
@@ -946,29 +903,24 @@ step('links', '批注里的链接：网页交给系统浏览器，「#参数名�
   await until('卡片收了，选中的是抖动', async () => (await cards()).length === 0 && JSON.stringify(await rowsWith('tn-picked')) === '["shake"]');
   await escape();
   // 同一个链接再点一次，还是到那一行。
-  await click('[data-key="trail"] .tn-mark');
+  await openCard('这篇');
   await click('[data-comment-card] a[data-link]', '抖动');
   await until('又选中了', async () => (await cards()).length === 0 && JSON.stringify(await rowsWith('tn-picked')) === '["shake"]');
   await escape();
-  for (const { id } of (await agent('threads', { file: FILE })).threads) if (id !== thread) await agent('resolve', { file: FILE, thread: id });
-  await until('只剩面板那一颗', () => ev(`document.querySelectorAll('.tn-mark').length === 1`));
+  await allResolved();
+  await chrome.closeAll();
 });
 
 step('links-other', '批注里指着另一份参数文件的一个参数：换到那一份，选中的就是它', async () => {
   await writeFile(join(WORKSPACE, 'other.tune'), `${JSON.stringify({ speed: 3, gravity: 1 }, null, 2)}\n`);
-  await click('[data-key="trail"] .tn-name');
-  await click('.ca-chrome .cc-pop:not([hidden]) [data-id="say"]');
-  await until('写字的框', async () => (await each('textarea', '(node) => node.getRootNode().activeElement === node')).includes(true));
-  await frame.type('和[那一份](other.tune#gravity)的重力对一下。后面垫一行字：手机上「编辑」点得到的范围盖着最后一行，链接在那一行会点不到');
-  await click('[data-cds-part=keep]');
+  await sayWhole('和[那一份](other.tune#gravity)的重力对一下。后面垫一行字：手机上「编辑」点得到的范围盖着最后一行，链接在那一行会点不到', '那一份');
   await until('链接点得开', async () => (await each('[data-comment-card] a[data-link]')).length === 1);
   await click('[data-comment-card] a[data-link]', '那一份');
   await until('换过去了，选中的是那边的重力', async () => (await rows()).map(([name]) => name).join() === 'speed,gravity' && JSON.stringify(await rowsWith('tn-picked')) === '["gravity"]');
   assert.deepEqual(await each('[data-toast]'), []);
   await visit();
   await liveIs('on');
-  for (const { id } of (await agent('threads', { file: FILE })).threads) if (id !== thread) await agent('resolve', { file: FILE, thread: id });
-  await until('只剩面板那一颗', () => ev(`document.querySelectorAll('.tn-mark').length === 1`));
+  await allResolved();
 });
 
 /** 收着没有：Mac 三块都不在、只剩细条；手机四角藏着。 */
@@ -1089,20 +1041,10 @@ step('old', '看旧版本：整张清单换成那一版、只能看；选中一�
 });
 
 step('dark', '深色；助手新交来一块面板，打开就开着它', async () => {
-  ({ proposal, thread } = await agent('propose', { file: FILE, at: ['gravity', 'shake'], say: '落地也调一调', ...LANDING }));
+  ({ proposal, thread } = await agent('propose', { file: FILE, say: '落地也调一调', ...LANDING }));
   await visit({ dark: true });
   await liveIs('on');
   await until('一打开面板就在', async () => (await blockOpen()) && (await each('[data-tune-panel] [role="slider"]')).length === 2);
-  assert.equal(await ev(`document.querySelector('[data-key="gravity"] .tn-mark').dataset.opens`), 'tune', '有没采纳的面板时，标记该是它，不是批注');
-  // 藏了标记，选中这一行照样有「调整」。
-  if (IOS || WIDTH < 640) await chrome.closeAll();
-  await click('.ca-chrome .cc-tr [data-id="marks"]');
-  await until('标记收了', () => ev(`!document.querySelector('.tn-mark')`));
-  await click('[data-key="gravity"] .tn-name');
-  await click('.ca-chrome .cc-pop:not([hidden]) [data-id="panel"]');
-  await until('开着它', async () => (await blockOpen()) && (await each('[data-tune-panel] [role="slider"]')).length === 2);
-  await click('.ca-chrome .cc-tr [data-id="marks"]');
-  await until('标记回来了', () => ev(`Boolean(document.querySelector('.tn-mark'))`));
   await gravityTo(3000);
   await wordIs('gravity', '1800 → 3000');
   await seenIs('gravity', 3000);
@@ -1427,15 +1369,12 @@ step('float-old', '进旧版本：那一块收起、试着的收回、取值留�
   const reading = () => ev(`Boolean(document.querySelector('.tn-page.tn-old'))`);
   const text = await onDisk();
   // 先在参数页上留半句没发的话：浮窗和参数页共用客户端那一格，它不能把这句盖掉。
-  if (IOS) await click('[data-id="close-block"]');
-  await click('[data-key="coyote"] .tn-name');
-  await click('.ca-chrome .cc-pop:not([hidden]) [data-id="say"]');
-  await until('写字的框', async () => (await each('textarea', '(node) => node.getRootNode().activeElement === node')).includes(true));
+  await click('[data-id="close-block"]');
+  await openTalk();
   await frame.type('再宽一点');
   await until('存了底', () => JSON.stringify(kept ?? '').includes('再宽一点'));
-  await escape();
-  await until('卡片收了', async () => (await cards()).length === 0);
-  if (IOS) await openPanelFromCorner();
+  await chrome.closeAll();
+  await openPanel();
   await look();
   assert.equal(await blockOpen(), false, '那一块没收');
   await seenIs('gravity', 1800);
@@ -1460,7 +1399,7 @@ step('float-old', '进旧版本：那一块收起、试着的收回、取值留�
   if (IOS) {
     await seenIs('gravity', 1800);
     assert.equal(await reading(), true, '关掉浮窗，把旧版本收了');
-    await openPanelFromCorner();
+    await openPanel();
   }
   await until('回到现在', async () => !(await reading()));
   await until('那一块开着，是浮窗里的数', async () => (await each('[data-tune-panel] [role="slider"]', '(node) => node.getAttribute("aria-valuenow")'))[0] === '2500');
@@ -1469,13 +1408,13 @@ step('float-old', '进旧版本：那一块收起、试着的收回、取值留�
   assert.deepEqual(await onDisk(), text);
   assert.deepEqual(await floating.on.evaluate(`__float.calls.filter(([method]) => method === 'state').length`), 0, '浮窗动了留底的那一格');
   assert.ok(JSON.stringify(kept).includes('再宽一点'), '参数页上写到一半的话没了');
-  if (IOS) await click('[data-id="close-block"]');
-  await click('[data-key="coyote"] .tn-mark.tn-draft');
-  await until('那句还在', async () => (await each('textarea', '(node) => node.value')).includes('再宽一点'));
+  await click('[data-id="close-block"]');
+  await openTalk();
+  await until('那句还在', async () => (await each(SAY, '(node) => node.value')).includes('再宽一点'));
   await clear();
-  await escape();
   await until('清了', () => !kept?.words?.length);
-  if (IOS) await openPanelFromCorner();
+  await chrome.closeAll();
+  await openPanel();
   await seenIs('gravity', 2500);
 });
 

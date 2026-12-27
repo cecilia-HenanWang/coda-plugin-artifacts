@@ -218,7 +218,7 @@ function workerMain(allowed, makeKit) {
   });
 }
 
-/** Worker 的源码：一段经典脚本。`kit`：领域层的现成算法（一个自成一体的函数，artifact → 一组方法）；它用到的几个外面的函数写在 `kit.uses`（{ 名字: 函数 }），源码跟着一起进去。 */
+/** Worker 的源码：一段经典脚本。`kit`：对象层的现成算法（一个自成一体的函数，artifact → 一组方法）；它用到的几个外面的函数写在 `kit.uses`（{ 名字: 函数 }），源码跟着一起进去。 */
 export function workerSource({ kit } = {}) {
   const uses = Object.entries(kit?.uses ?? {}).map(([name, use]) => `const ${name} = ${use.toString()};\n`).join('');
   return `(() => {\n'use strict';\n(${workerMain.toString()})(${JSON.stringify(ALLOWED)}, ${kit ? `(() => {\n${uses}return (${kit.toString()});\n})()` : 'null'});\n})();\n`;

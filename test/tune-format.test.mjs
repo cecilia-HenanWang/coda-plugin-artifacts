@@ -4,7 +4,10 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createBuffer } from '../plugin/lib/buffer.mjs';
+import { recentFiles } from '../plugin/lib/boards.mjs';
 import { createHome } from '../plugin/lib/home.mjs';
+import { problemOfPath } from '../plugin/view/host/entry.mjs';
+import { formatFor as viewFormatFor } from '../plugin/view/host/formats/index.mjs';
 import { TUNE_BYTES, TUNE_KEYS, tuneFormat } from '../plugin/lib/formats/tune.mjs';
 import { setup, waitFor } from './support/mock-coda.mjs';
 import { random } from './support/random.mjs';
@@ -286,13 +289,17 @@ test('挂进缓冲层：不合规的值、超过个数和大小的写入整批�
   assert.equal(await read(), TEXT);
 });
 
-test('「全部文件」列出 .tune：叫文件名，搜得到，不能在那里新建', async (t) => {
-  const { workspace, state } = await opened(t);
+test('首页、最近、搜索里没有 .tune，也不能新建；按路径照样打得开', async (t) => {
+  const { workspace, state, id, buffer } = await opened(t);
   await writeFile(join(workspace, 'notes.md'), '# 记\n');
   const home = createHome({ state });
-  const { groups } = await home.files(workspace, {});
-  assert.deepEqual(groups.map((one) => [one.format, one.files.map(({ path, title }) => [path, title])]), [['board', [['board.board.json', 'Coda Artifacts 示例白板']]], ['markdown', [['notes.md', '记']]], ['tune', [['feel.tune', 'feel']]]]);
-  assert.deepEqual((await home.files(workspace, { query: 'feel' })).files.map((one) => one.path), ['feel.tune']);
-  assert.match((await home.create(workspace, { name: 'x.tune', format: 'board', dry: true })).reason, /不能新建参数文件/);
+  assert.deepEqual((await home.files(workspace, {})).groups.map((one) => one.format), ['board', 'markdown']);
+  assert.deepEqual((await home.files(workspace, { query: 'feel' })).files, []);
+  await buffer.open({ session: 's1', path: 'notes.md' });
+  assert.deepEqual((await recentFiles(state, workspace)).map((one) => one.path), ['notes.md']);
   await assert.rejects(home.create(workspace, { name: 'x', format: 'tune' }), (error) => error.code === 'invalid');
+  // 视图那一侧：首页、最近照有没有 home 列；路径认得，编辑器的页面也在。
+  const mine = viewFormatFor('feel.tune');
+  assert.deepEqual([mine.name, mine.home, problemOfPath('feel.tune')], ['tune', undefined, null]);
+  assert.equal((await buffer.open({ session: 's1', path: 'feel.tune' })).id, id);
 });

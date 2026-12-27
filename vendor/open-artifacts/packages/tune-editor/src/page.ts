@@ -3,14 +3,14 @@
  * 打开着的一份参数文件：把参数、正试着的效果、画面的状态、批注、在看的旧版本合成清单要画的样子，把清单和外框上点的交给各自的能力。
  * 清单不经 React；批注的卡片和列表是 React 画的（TalkView.tsx），叠在清单上面。
  */
-import { agentReplies, followHref, latestReplied, LINK_PLACE_MISSING_MESSAGE, showMarksForComments } from '@openartifactsai/editor-kit';
+import { agentReplies, followHref, LINK_PLACE_MISSING_MESSAGE } from '@openartifactsai/editor-kit';
 import { toast } from '@openartifactsai/ui';
 import { isComposingKey } from '@openartifactsai/ui/keys';
 import type { AgentCapability, CarriedPanel, CommentsCapability, FocusCapability, HistoryCapability, LinksCapability, LiveCapability, PanelShelf, ParamsCapability, ParamValue, ProposalsCapability } from '@openartifactsai/runtime';
 import type { TalkDesk } from '@openartifactsai/editor-kit/react';
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { anchorOf, nameOfPlace } from './anchors.ts';
+import { nameOfPlace } from './anchors.ts';
 import type { Desk, DeskEvent, Wish } from './chrome/editor.ts';
 import { connectPageFocus, type PageFocus } from './focus.ts';
 import { createList, type Row, type Sheet } from './list.ts';
@@ -36,11 +36,9 @@ export interface PageCaps {
 
 export interface OpenPage {
   desk: Omit<Desk, 'subscribe'>;
-  /** 外框里全部批注、显示批注标记要的。变了会叫 `onTalk`。 */
+  /** 外框里全部批注要的。变了会叫 `onTalk`。 */
   talk(): ReturnType<TalkDesk['state']>;
   toggleTalk(open?: boolean): void;
-  showLatestReply(): boolean;
-  hideMarks(hidden: boolean): void;
   close(): void;
 }
 
@@ -74,8 +72,6 @@ export function openPage(container: HTMLElement, caps: PageCaps, scope: string, 
   /** 带到眼前过的那个改动：同一处只管一次，不和人抢着滚。 */
   let revealed = '';
   let editing = false;
-  /** 边上有没有标记：行少了、面板采纳了都会变，外框的眼睛跟着。 */
-  let marked = false;
   const say = (text: string): void => tell({ say: text });
 
   const set = (name: string, value: ParamValue): void => {
@@ -137,11 +133,6 @@ export function openPage(container: HTMLElement, caps: PageCaps, scope: string, 
       select(picked.length === 1 && picked[0] === name ? [] : [name]);
     },
     name: choose,
-    press(mark) {
-      unfind();
-      select([]);
-      talk?.press(mark);
-    },
     blank() {
       if (unfind() || picked.length > 0) select([]);
     },
@@ -165,8 +156,7 @@ export function openPage(container: HTMLElement, caps: PageCaps, scope: string, 
       return [...then, ...since].sort((a, b) => (order.get(a.name) ?? Infinity) - (order.get(b.name) ?? Infinity) || 0);
     }
     const unread = new Set(live?.state()?.unread);
-    const marks = talk?.marks();
-    const more = (name: string): Partial<Row> => ({ ...(unread.has(name) ? { unread: true } : {}), ...(marks?.has(name) ? { mark: marks.get(name)! } : {}) });
+    const more = (name: string): Partial<Row> => (unread.has(name) ? { unread: true } : {});
     const effect = panels?.effect();
     if (!effect) return params.entries().map(([name, value]) => ({ name, value, ...more(name) }));
     const at = (name: string): ParamValue | null | undefined => {
@@ -189,31 +179,19 @@ export function openPage(container: HTMLElement, caps: PageCaps, scope: string, 
     return { x: first.x, y: first.y, w: first.width, h: bottom - first.top };
   }
 
-  /** 贴着出的卡片跟着它说的那几行。 */
-  const follow = (): void => {
-    const box = old ? null : around(talk?.about() ?? []);
-    const origin = frame.getBoundingClientRect();
-    talk?.place(box && { left: box.x - origin.x, top: box.y - origin.y, width: box.w, height: box.h });
-  };
-
   function draw(): void {
     const sheet: Sheet = {
       status: old || !live ? null : statusOf(live.state(), { view: live.view, picking: asking() ? { cancel: touch } : null, found }),
       rows: rows(),
       old: old !== null,
-      picked: new Set(old ? picked : (talk?.about() ?? picked)),
+      picked: new Set(picked),
       empty: old ? (old.content ? '这一版里没有参数' : versions.viewer.store.getState().error ?? '这一版读不出来') : params.ready() ? '这份文件里还没有参数' : '',
     };
     list.draw(sheet);
     const first = sheet.rows.find((one) => one.to !== undefined)?.name ?? '';
     if (first && first !== revealed) list.reveal(first);
     revealed = first;
-    follow();
     focus?.moved();
-    const has = (talk?.all().size ?? 0) > 0;
-    if (has === marked) return;
-    marked = has;
-    onTalk();
   }
 
   let drawing = 0;
@@ -264,29 +242,15 @@ export function openPage(container: HTMLElement, caps: PageCaps, scope: string, 
       scope, comments, agent: caps.agent, history,
       useHistoryAvailable: () => versions.viewer.store((state) => state.available),
       preview: (n) => versions.viewer.show(n),
-      has: (name) => nowOf(name) !== undefined,
-      reveal: (name) => void list.reveal(name),
-      shelf: () => shelf,
       openPanel: (id) => offered?.show(id),
       openLink: (href) => followHref(href, { links, dir: '', here: goTo, say: (message) => void toast.add(message) }),
-      changed() {
-        draw();
-        tell('facts');
-        onTalk();
-      },
     });
     const { store } = talk.comments;
     stops.push(
-      showMarksForComments(store, () => talk!.layout.getState().hidden, () => talk!.hide(false)),
       store.subscribe((state, before) => {
-        if (state.listOpen !== before.listOpen || state.available !== before.available || state.listed !== before.listed) onTalk();
-        const opened = (state.active !== null && state.active !== before.active) || (state.draft !== null && state.draft !== '' && state.draft !== before.draft);
-        if (!opened) return;
+        if (state.listOpen !== before.listOpen || state.available !== before.available || state.listed !== before.listed || state.threads !== before.threads) onTalk();
         // 看着旧版本时在列表里点了一条：说的是现在的，回到现在的。
-        if (old) versions.viewer.now();
-        const row = talk!.about()?.find((name) => nowOf(name) !== undefined);
-        if (row !== undefined) list.reveal(row);
-        follow();
+        if (old && state.active !== null && state.active !== before.active) versions.viewer.now();
       }),
     );
   }
@@ -295,7 +259,7 @@ export function openPage(container: HTMLElement, caps: PageCaps, scope: string, 
     offered = offerPanels({
       scope, host: proposals, panels, capability: comments, comments: talk.comments,
       shelf: () => shelf,
-      picked: () => (old ? [] : (talk!.about() ?? picked)),
+      picked: () => (old ? [] : picked),
       content: () => params.docs(),
       watch: (listener) => params.onChange(listener),
       leaveVersion: () => {
@@ -308,9 +272,7 @@ export function openPage(container: HTMLElement, caps: PageCaps, scope: string, 
   }
   frame.append(over);
   const root = createRoot(over);
-  const paint = (): void => {
-    if (talk) root.render(createElement(TalkView, { talk, away: old !== null, scroll: (by: number) => page.scrollBy({ top: by, behavior: 'instant' }) }));
-  };
+  if (talk) root.render(createElement(TalkView, { talk }));
 
   versions.open({
     now: nowOf,
@@ -324,12 +286,10 @@ export function openPage(container: HTMLElement, caps: PageCaps, scope: string, 
       if (asking()) askPicture(false);
       panels?.dismiss();
       talk?.comments.store.getState().setActive(null);
-      paint();
       select([]);
     },
     hide() {
       old = null;
-      paint();
       select([]);
     },
     say,
@@ -374,7 +334,6 @@ export function openPage(container: HTMLElement, caps: PageCaps, scope: string, 
   };
   view?.addEventListener('resize', onKeyboard);
   const onScroll = (): void => {
-    follow();
     focus?.moved();
     if (picked.length > 0) tell('moved');
   };
@@ -403,10 +362,7 @@ export function openPage(container: HTMLElement, caps: PageCaps, scope: string, 
       focus: caps.focus, frame, page, around,
       gapOf: list.gapOf,
       seen: list.seen,
-      selected() {
-        const about = old ? null : talk?.about();
-        return about ? { keys: about } : { keys: picked, ...(from === undefined ? {} : { from }) };
-      },
+      selected: () => ({ keys: picked, ...(from === undefined ? {} : { from }) }),
       version: () => (params.caughtUp() ? params.version() : null),
       old: () => versions.viewer.store.getState().viewing?.n ?? null,
       trying: () => panels?.trying() ?? null,
@@ -414,31 +370,18 @@ export function openPage(container: HTMLElement, caps: PageCaps, scope: string, 
       go: (name) => void list.reveal(name),
     });
   }
-  paint();
   draw();
   // 点链接换过来、带着位置的：到那个参数，只这一次。等提示层挂上再去：没有那个参数时说得出话。
   const wanted = links?.arrival();
   const arriving = wanted === undefined ? 0 : requestAnimationFrame(() => goTo(wanted));
 
-  /** 选中的这几个上还没采纳的面板。 */
-  const panelHere = (): string | null => {
-    const marks = talk?.all();
-    return picked.map((name) => marks?.get(name)).find((mark) => mark?.kind === 'tune')?.id ?? null;
-  };
   return {
     talk() {
       if (!talk) return NO_TALK;
       const { available, listed, listOpen, threads } = talk.comments.store.getState();
-      return { available, ready: listed, open: listOpen, count: threads.filter((one) => one.status === 'open').length, replies: agentReplies(threads), hidden: talk.layout.getState().hidden, marked: talk.all().size > 0 };
+      return { available, ready: listed, open: listOpen, count: threads.filter((one) => one.status === 'open').length, replies: agentReplies(threads), hidden: false, marked: false };
     },
     toggleTalk: (open) => talk?.comments.store.getState().setListOpen(open ?? !talk.comments.store.getState().listOpen),
-    showLatestReply() {
-      const thread = latestReplied(talk?.comments.store.getState().threads ?? []);
-      if (!thread || talk!.comments.isWhole(thread)) return false;
-      talk!.comments.show(thread);
-      return true;
-    },
-    hideMarks: (hidden) => talk?.hide(hidden),
     desk: {
       facts() {
         if (!params.ready()) return null;
@@ -448,25 +391,11 @@ export function openPage(container: HTMLElement, caps: PageCaps, scope: string, 
       send,
       picked() {
         const [name] = picked;
-        if (name === undefined) return null;
-        if (old) return old.content ? { old: true, same: nowOf(name) === old.content.get(name) } : null;
-        // 正在改值、开着卡片：它们占着这一行。
-        return editing || talk?.about() || !talk ? null : { old: false, panel: panelHere() };
+        return name !== undefined && old?.content ? { same: nowOf(name) === old.content.get(name) } : null;
       },
       rect: () => around(picked),
       restore() {
         if (picked[0] !== undefined) void versions.viewer.restorePart(picked[0]);
-      },
-      say() {
-        const anchor = anchorOf({ keys: picked, ...(from === undefined ? {} : { from }) });
-        unfind();
-        picked = [];
-        from = undefined;
-        talk?.say(anchor);
-      },
-      panel() {
-        const id = panelHere();
-        if (id !== null) offered?.show(id);
       },
       async popOut() {
         if (!live?.float) return false;

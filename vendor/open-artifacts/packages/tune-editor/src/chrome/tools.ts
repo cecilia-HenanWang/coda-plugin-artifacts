@@ -48,13 +48,10 @@ export function connectTools(chrome: Chrome, { desk }: TuneEditor): () => void {
     const above = JSON.stringify(picked);
     if (above === over) return;
     over = above;
-    if (!picked) chrome.selection(null);
-    else if (picked.old) {
-      chrome.selection({
-        rect: desk.rect,
-        tools: [[{ kind: 'act', id: 'restore-part', label: '恢复这一个', text: true, disabled: picked.same ? '现在就是这个值' : false, run: () => desk.restore() }]],
-      });
-    } else chrome.selection({ rect: desk.rect, tools: [], ...(picked.panel === null ? {} : { panel: () => desk.panel() }), say: () => desk.say() });
+    chrome.selection(picked && {
+      rect: desk.rect,
+      tools: [[{ kind: 'act', id: 'restore-part', label: '恢复这一个', text: true, disabled: picked.same ? '现在就是这个值' : false, run: () => desk.restore() }]],
+    });
   };
   draw();
   let frame = 0;

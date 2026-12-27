@@ -170,8 +170,7 @@ export const tuneFormat = Object.freeze({
   extensions: ['.tune'],
   // 能把值推到运行中的画面上（lib/tuning.mjs）：propose 的回答带链接，服务多几条 live 路由。
   live: true,
-  // 里面没有标题，叫文件名；画面读着哪一份由助手写在代码里，所以不给新建。
-  home: { typed: ['.tune'], headBytes: 0, titleOf: () => null },
+  // 没有 home：先收起来，首页、最近、找回都不列（docs/module-api.md 第 18 节）。留在格式表里：按路径打得开，旧的批注、版本读得到。
   labels: { file: '参数文件', entity: '参数', persistedPaths: 'keys/<键名>', at: '参数名', atMany: '参数名' },
   limits: { entities: TUNE_KEYS, documentBytes: TUNE_BYTES },
   unwritable: `参数文件超过 ${TUNE_BYTES / 1024} KB`,
@@ -249,6 +248,7 @@ export const tuneFormat = Object.freeze({
   },
 
   kit: tuneKit,
+  // 助手指着哪几个参数（point）；面板不用它。
   anchorFor(names, documents) {
     const missing = names.filter((name) => !documents.has(PREFIX + name));
     if (missing.length > 0) return { missing };
@@ -258,7 +258,8 @@ export const tuneFormat = Object.freeze({
     while (keys.length > 1 && JSON.stringify({ keys }).length > 4000) keys.pop();
     return { anchor: '', label, location: { keys } };
   },
-  panelGuide: '写法见技能 tune 的 references/tweak-panel.md',
-  proposalHint: (toolName) => `人说不准要调成什么样、想自己试时，可以用 ${toolName(ARTIFACT_KIND, 'propose')} 给一块能调的面板：at 填参数名（写法见技能 tune）。`,
+  // 面板挂在整份上，不挂在清单的行上。
+  wholePanel: Object.freeze({ anchor: '', label: '整份参数', location: Object.freeze({}) }),
+  proposalHint: (toolName) => `人说不准要调成什么样、想自己试时，可以用 ${toolName(ARTIFACT_KIND, 'propose')} 给一块能调的面板：不用给 at，控件的 id 用参数名。`,
   editHint: '要改参数：直接改这个文件里的值（一层 JSON，值只能是数、字、真假），保存即可。',
 });

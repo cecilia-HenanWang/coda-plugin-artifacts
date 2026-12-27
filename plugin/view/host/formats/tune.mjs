@@ -1,7 +1,7 @@
-// 参数文件（.tune）的格式说明（各成员见 index.mjs）。列在「全部文件」里，不能在那里新建：画面读着哪一份由助手写在代码里。
+// 参数文件（.tune）的格式说明（各成员见 index.mjs）。没有 home：先收起来，首页和最近都不列，按路径照样打得开。
 import { stemOf } from '../../../lib/names.mjs';
 
-const TYPED = ['.tune']; // 和适配器的一致（测试核对）
+const TYPED = ['.tune'];
 
 // 面板上参数文件自己的话（各项的用处见 markdown.mjs）。
 const PANEL_WORDS = Object.freeze({
@@ -36,7 +36,6 @@ export const tune = Object.freeze({
   capabilities: ['params', 'live', 'comments', 'history', 'proposals', 'focus'],
   icon: 'M4 8h8M18 8h2M4 16h2M12 16h8M12 8a3 3 0 1 0 6 0a3 3 0 1 0-6 0M6 16a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
   words: { file: '参数文件', one: '这份参数文件' },
-  home: { typed: TYPED, look: 'rows', create: false, label: '参数' },
   nameOf: (path) => stemOf({ typed: TYPED }, path.split('/').pop()) || '参数文件',
   titleOf: () => undefined,
   conflictNotice: (event) => `文件在别处被改了，${event.id ? `参数 ${event.id} ` : ''}留的是文件里的那份。你写的那份在版本历史里`,
@@ -45,7 +44,7 @@ export const tune = Object.freeze({
       import('../capabilities/params.mjs'), import('../capabilities/live.mjs'), import('../capabilities/proposals.mjs'), import('../capabilities/param-comments.mjs'),
       import('../../../lib/formats/tune.mjs'), import('../../../lib/proposal/kits/tune.mjs'), import('../../../lib/proposal/schema.mjs'),
     ]);
-    const onParams = paramComments(comments.capability); // 编辑器和面板清单看到同一个样子的锚
+    const onParams = paramComments(comments.capability);
     const { isPath, validate } = tuneFormat;
     const live = connectLive({ id, view, link, floating: { session, path, to: () => target?.() ?? session } });
     const format = { kit: tuneKit, apply: { isPath }, isGone: () => false, words: PANEL_WORDS };
