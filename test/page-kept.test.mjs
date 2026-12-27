@@ -580,6 +580,25 @@ test('甲清掉、乙又清了一次、通知还没到甲，甲点撤销：不�
   assert.deepEqual([disk.items, disk.cleared, a.now()], [[], 2, {}]);
 });
 
+test('清掉的请求没到模块：不报错，那一行一直忙着，什么都没动；通了自己清成，只清一遍，撤得回来', async (t) => {
+  const env = await desk(t);
+  const a = windowOf(env);
+  await a.page.ready;
+  const { forget, said } = shellOf(a);
+  a.page.change([['count', '7']]);
+  await waitFor(async () => (await env.saved()).count === '7');
+  const disk = async () => JSON.parse(await readFile(join(env.state, 'files', env.id, 'kept.json'), 'utf8'));
+  env.rule = (method, path) => (path.endsWith('/clear') ? 'fail' : null);
+  const going = forget.row().go();
+  await waitFor(() => env.calls.filter(({ path }) => path.endsWith('/clear')).length >= 2);
+  assert.deepEqual([said, forget.row().busy, (await disk()).cleared, await env.saved(), a.now()], [[], true, 0, { count: '7' }, { count: '7' }]);
+  env.rule = () => null;
+  await going;
+  assert.deepEqual([said.map(([text]) => text), (await disk()).cleared, a.now()], [['网页记住的东西清掉了'], 1, {}]);
+  await said[0][1].run();
+  assert.deepEqual([await env.saved(), a.now()], [{ count: '7' }, { count: '7' }]);
+});
+
 test('清掉已经写进去了，回答在路上丢了：再来一次不又清一遍；说清掉了，点撤销拿得回来', async (t) => {
   const env = await desk(t);
   const a = windowOf(env);
