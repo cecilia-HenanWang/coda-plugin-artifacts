@@ -33,7 +33,7 @@
 | `whiteboard-editor/src/chrome/{facts,selection,read,draws,icons}.ts(x)`、`tools.css` | 选中条多一颗「画风」。 |
 | `whiteboard-editor/src/export/drawn-svg.ts` | 加 `restylable`：这样东西换不换得动。 |
 | `whiteboard-editor/src/services/drawing-layers.ts`、`lib/layer-picking.ts` | `原样` 的插图也点得进层；删掉只为排除它的 `isLayeredStyle`。原来双击这种带名字分组的图进裁剪，现在进层（裁剪在条上）。 |
-| `editor-kit/src/chrome/{index,mount,place}.ts` | 开层按钮可带 `away`：那一层往离开选中那样东西的一边开。没带的摆法不变。 |
+| `editor-kit/src/chrome/{index,mount,place}.ts` | 开层按钮可带 `away`：那一层尽量不盖选中那样东西（条上面、它下面、宽屏两侧，依次找）。没带的摆法不变。 |
 
 ## 2026-12-27：参数页先收起来
 
