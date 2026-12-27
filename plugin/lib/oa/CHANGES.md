@@ -1508,3 +1508,12 @@ JSON 文件（`package.json`）没法写注释，改动只记在这里。
 | --- | --- |
 | `editor-kit/src/frame/run.ts` | 网页存 `boardEmbed` 时先记下它手里是什么，再交出去，没收下才还原：以前交的当口各处对一遍，会把它刚存的又经 `onLoad` 送回给它。 |
 | `editor-kit/src/frame/boot.ts` | 别处删光了也一项项发 `storage`，不合成一句 `key: null`；对面已经收到的那几项不再记着。 |
+
+## 2026-12-28：上传目录里的文件，和开着时再点某一行
+
+路径相对 `packages/`。
+
+| 文件 | 改动 |
+| --- | --- |
+| `protocol/src/link-target.ts` | 出发的文件夹是绝对路径时（工作目录以外、宿主放行的目录里的文件），拼出来的链接仍是绝对路径。 |
+| `runtime/src/capabilities.ts`、`markdown-editor/src/document.tsx` | `links` 能力多一个可选的 `onArrival`：开着的这一份从页面外面又被点到某一处时，照页内链接 `#…` 滚过去，正看着旧版本的先回到现在的。 |
