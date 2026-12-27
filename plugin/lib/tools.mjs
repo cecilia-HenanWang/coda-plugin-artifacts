@@ -331,7 +331,8 @@ export async function registerTools(host, { buffer, comments, proposals = propos
       const live = format.live && tuning ? { ...await tuning.link(meta.id), ...await tuning.report(meta.id) } : null;
       return { ...answer, ...(live ? { live: { ...live, note: LINK_NOTE } } : {}), ...(await notices.afterCall(meta.id, { session, item })) };
     },
-    // 只问：开着的画面各看着哪、选着什么。只答调用会话照同一个名字够得着的文件（它的工作目录、上传目录），按模块登记时核对过的根比；画面自报的会话只用来说 here。
+    // 只问：开着的画面各看着哪、选着什么。只答调用会话照同一个名字够得着的文件（它的工作目录、上传目录），按模块登记时核对过的根比。
+    // 画面自报的会话一般只用来说 here；上传目录是大家共用的，里面的文件再收一层：只答自报是本会话的画面（只会少答，不会多给）。
     async focus(input, session) {
       const roots = await rootsOf(host, session);
       const only = input.file === undefined ? null : await registeredFile(host, state, { session, path: input.file }).catch((error) => {
@@ -346,6 +347,7 @@ export async function registerTools(host, { buffer, comments, proposals = propos
         if (!meta || !reaches(roots, meta)) continue;
         const format = formatOf(meta.path);
         for (const { session: from, away, old, trying, version, at, seeing, selected, lost } of views) {
+          if (meta.place === 'uploads' && from !== session) continue;
           // 位置和它照的那一版是一对：只拿那一版的内容说。不知道是哪一版、那一版读不出，就只交行号、编号、原话。
           const documents = await shownAt(state, id, version);
           found.push({ at, id, keeps: format.keeps, view: {

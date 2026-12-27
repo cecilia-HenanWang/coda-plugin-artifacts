@@ -124,7 +124,7 @@ test('对外叫的名字原样喂回去还是那一份：/open、/last、/link�
   for (const { text } of w.mock.told) assert.equal(/^文件：(.+)$/m.exec(text)[1], file);
 });
 
-test('正看着哪：上传目录里开着的也答，叫绝对路径', async (t) => {
+test('正看着哪：上传目录里开着的也答，叫绝对路径；只答本会话的画面', async (t) => {
   const w = await world(t);
   const file = await put(join(w.up, 'note.md'), NOTE);
   const { id } = (await w.view.open(file)).body;
@@ -135,8 +135,9 @@ test('正看着哪：上传目录里开着的也答，叫绝对路径', async (t
   await request(boards, 'POST', `/files/${id}/focus`, { view: 'v1', n: 1, session: 's1', visible: true, idle: 0, version: 1 });
   assert.deepEqual((await w.artifact('focus', {})).open.map((one) => one.file), [file]);
   assert.deepEqual((await w.artifact('focus', { file })).open.map((one) => one.file), [file]);
-  // 别的工作目录、同一个上传目录的会话也够得着这个文件；旧宿主够不着。
-  assert.deepEqual((await w.artifact('focus', {}, 's2')).open.map((one) => one.file), [file]);
+  // 上传目录是大家共用的：别的会话开着什么、选着什么不说给这个会话，点名问也一样。
+  assert.deepEqual(await w.artifact('focus', {}, 's2'), { open: [] });
+  assert.deepEqual(await w.artifact('focus', { file }, 's2'), { open: [] });
   assert.deepEqual(await w.artifact('focus', {}, 'old'), { open: [] });
 });
 
