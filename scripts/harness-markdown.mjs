@@ -220,9 +220,9 @@ async function until(what, probe, ms = 10_000) {
   }
 }
 
-/** 整页打开宿主页，视图直接打开 `path`。 */
+/** 整页打开宿主页，视图直接打开 `path`（给对象就原样当视图的参数）。 */
 async function visit(path, { dark = false } = {}) {
-  opening = path && { path };
+  opening = typeof path === 'string' ? { path } : path;
   net.paths.length = 0;
   if (page) await page.close();
   page = await browser.page({ ...DEVICE, dark });
@@ -4970,6 +4970,35 @@ check('links', '链接：各类点了交给谁，文件在本页换过去、带�
   await goBack();
   await nowAt('links.md');
   assert.equal(await ev('window.__hacked ?? null'), null);
+});
+
+check('file-action', '从文件菜单点开（args.file）：照给的绝对路径打开、停在那一行，开着时点了别的换过去，走开了再点回来，大写的扩展名也开，工作目录外面的说清楚', async () => {
+  await mkdir(at('docs'), { recursive: true });
+  await writeFile(at('docs/点开.md'), `# 按行\n\n${Array.from({ length: 80 }, (_, i) => `行 ${i + 3}`).join('\n\n')}\n`);
+  await writeFile(at('READ.MD'), '# 大写\n\n只有一句。\n');
+  let opening = 100;
+  const argsOf = (path, more) => ({ action: 'open-artifact', file: { name: basename(path), path, writable: true, ...more } });
+  /** 视图已经开着，人在菜单里又点了一次「在 Artifacts 中打开」。 */
+  const act = (path, more = {}) => page.evaluate(`document.getElementById('view').contentWindow.postMessage({ codaView: 'event', name: 'context', value: ${JSON.stringify({ session: SESSION, opening: ++opening, args: argsOf(path, more) })} }, '*')`);
+  await visit(argsOf(at('docs/点开.md'), { line: 41 })); // 视图还没开着：打开它的就是这一次
+  await nowAt('docs/点开.md');
+  await nearTop('停在第 41 行', PREVIEW, 'p', 0, '行 22');
+  await act(at('READ.MD'));
+  await nowAt('READ.MD');
+  await until('大写扩展名的也画出来', () => ev(`document.querySelector('${PREVIEW} h1')?.textContent === '大写'`));
+  await act(at('docs/点开.md'), { line: 61 });
+  await nowAt('docs/点开.md');
+  await nearTop('照这次的行号', PREVIEW, 'p', 0, '行 32');
+  const outside = await mkdtemp(join(tmpdir(), 'coda-artifacts-outside-'));
+  try {
+    await writeFile(join(outside, '外面的.md'), '# 外面的\n');
+    await act(join(outside, '外面的.md'));
+    await until('说清为什么打不开', () => ev(`document.querySelector('.ca-files-fault')?.textContent === '打不开：文件不在会话的工作目录之内'`));
+  } finally {
+    await rm(outside, { recursive: true, force: true });
+  }
+  await act(at('docs/点开.md'));
+  await nowAt('docs/点开.md');
 });
 
 // 焦点（harness-focus.mjs，和白板的在同一份里）。

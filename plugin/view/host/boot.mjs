@@ -104,7 +104,7 @@ if (nativeBack) window.coda.on('back', (event) => {
   if (!shown?.back(event?.steps)) declareBack(true);
 });
 
-bindContexts(window.coda, async ({ session, path, home, switched, fallback, via, go, at, generation, signal, current, setLeave }) => {
+bindContexts(window.coda, async ({ session, path, line, home, switched, fallback, via, go, at, generation, signal, current, setLeave }) => {
   platform.workers = []; // Worker 脚本共用，实例和报错只记本次挂载
   const trace = { ...platform, format: null, marks: { start: performance.now() } };
   window.__codaArtifacts = trace;
@@ -146,7 +146,8 @@ bindContexts(window.coda, async ({ session, path, home, switched, fallback, via,
     const last = session && !path && !home ? (await boot.step('last', () => call('boards/last', { session }, { signal })).catch(() => null))?.path : null;
     if (!current()) return;
     let format, own, ready; // 现在打开的（或正在试的）这一种
-    const { meta, tuckedAsked, ...parts } = await chooseFile({
+    const asked = path;
+    const { meta, tuckedAsked, spot, ...parts } = await chooseFile({
       session, path, signal, last, switched, fallback, fallbackNotice: shell.showNotice, diagnose: trace.diagnose,
       step: boot.step,
       forget: () => boot.step('forget', forget),
@@ -179,13 +180,13 @@ bindContexts(window.coda, async ({ session, path, home, switched, fallback, via,
         }
         // 记不下只是下次要从首页选，所以不等它。
         boot.track('remember', rememberIntent('remember', { session, id: meta.id }, order));
-        return { meta, tuckedAsked, ...connected };
+        return { meta, tuckedAsked, spot: line && path === asked ? format.spotOfLine?.(line) : undefined, ...connected };
       },
     });
     if (!current()) return;
     const { db, comments } = parts;
     boot.chosen(); // 首页里还没回答的列出文件等不再等
-    const arrival = trail.arrived(meta.path, via, switched ? path : undefined);
+    const arrival = trail.arrived(meta.path, via, switched ? path : undefined) ?? spot;
     declareBack();
     shell.setFile(meta.path, meta.id);
     if (parts.kept) shell.setKept(parts.kept.capability);

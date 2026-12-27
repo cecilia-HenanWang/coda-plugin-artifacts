@@ -284,3 +284,19 @@ test('等人答要不要离开时，宿主把同一次点开又发一遍：确�
     assert.equal(tried().at(-1), '/repo/e.md', '改点了别的：照后来的');
   }
 });
+
+test('宿主按文件点开的（args.file）：照它给的路径开，行号只跟着这一份；开着时点了别的换过去，不像行号的不当行号', () => {
+  const file = (path, opening, more) => ({ args: { action: 'open-artifact', file: { name: path.split('/').pop(), path, writable: true, ...more } }, opening });
+  const { views, send, now, tried } = page(file('/repo/docs/a.md', 1, { line: 12 }));
+  assert.deepEqual([tried(), now().line], [['/repo/docs/a.md'], 12]);
+  now().at('docs/a.md');
+  now().go({ path: 'b.md' });
+  assert.equal(now().line, undefined, '页面里自己换的，和那一行无关');
+  now().at('b.md');
+  send(file('/repo/docs/a.md', 2, { line: 40 }));
+  assert.deepEqual([tried().at(-1), now().line], ['/repo/docs/a.md', 40], '再点一次，照这次的行号');
+  now().at('docs/a.md');
+  send(file('/repo/c.html', 3));
+  assert.deepEqual([tried().at(-1), now().line, views.length], ['/repo/c.html', undefined, 4]);
+  for (const line of [0, -1, 1.5, '7', null]) assert.equal(page(file('/repo/a.md', 1, { line })).now().line, undefined, `${line}`);
+});

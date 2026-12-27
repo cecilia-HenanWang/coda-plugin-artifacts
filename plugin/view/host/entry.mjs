@@ -189,6 +189,7 @@ export function chooseFile({ session, open, path, signal, last = null, switched 
  * 页内 go 不改宿主发来的会话和路径，同样的 context 再来一次不把人拉回原来的文件；人又点了一次的除外：`opening` 是宿主给的编号，每点开一次换一个，
  * 别的原因重发时不变（正等着人答要不要离开的那一次也是，接着等）。画面上正是这一份（开着、正在开）就不动，不然当成新的一次。没有这个编号的旧宿主分不出是不是人点的，只在上次没打开成时再试。
  * start 拿到的 `at(real)`：开成了哪一份（模块认的路径），没开成给 null。
+ * 文件从 `args.file` 来：{ name, path, line?, writable }（清单的 fileActions 声明要了 path、write），`line` 是人点的那个链接带的行号，只跟着这一次开的这一份。
  */
 export function bindContexts(coda, start) {
   let active;
@@ -199,7 +200,7 @@ export function bindContexts(coda, start) {
   let showing; // 画面上的那一份；在首页、没打开成是 null
   let failed = false; // 宿主要开的那一份没打开成
   const mount = (target = null) => {
-    const { session, path } = active;
+    const { session, path, line } = active;
     const mine = ++generation;
     controller?.abort();
     controller = new AbortController();
@@ -224,7 +225,7 @@ export function bindContexts(coda, start) {
       failed = real === null && (asked || failed); // 人自己在首页开成了别的，就不再替宿主重试
       showing = real;
     };
-    start({ session, path: target ? target.path : path, home: Boolean(target?.home), switched: Boolean(target?.path),
+    start({ session, path: target ? target.path : path, line: target ? undefined : line, home: Boolean(target?.home), switched: Boolean(target?.path),
       fallback: target?.fallback, via: target?.via, go, at, generation: mine, signal: controller.signal, current: () => generation === mine,
       setLeave: (run) => { if (generation === mine) leave = run; } });
   };
@@ -243,7 +244,7 @@ export function bindContexts(coda, start) {
       const here = showing !== null && (showing === path || showing === active.real);
       if (!path || here || !(clicked || (opening === undefined && failed))) return;
     }
-    const next = { session, path, opening };
+    const next = { session, path, opening, line: Number.isSafeInteger(file?.line) && file.line > 0 ? file.line : undefined };
     if (leave) {
       pending = { context: next };
       leave(pending);
