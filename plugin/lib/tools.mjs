@@ -387,7 +387,8 @@ export async function registerTools(host, { buffer, comments, proposals = propos
       const spots = asked.map((one) => format.anchorFor([one], docs));
       const missing = spots.flatMap((spot) => spot.missing ?? []);
       if (missing.length > 0) throw new BufferError('not_found', `at 里的${format.labels.entity}不存在：${oneLine(missing.join('、'), 300)}。先读一下现在有哪些，一处都没亮`);
-      const views = focus.point(meta.id, { session, say, spots });
+      // 上传目录里的和 focus 一样收一层：只认本会话开着的画面。
+      const views = focus.point(meta.id, { session, say, spots, only: meta.place === 'uploads' ? session : undefined });
       if (views.length === 0) return { file: nameOf(meta), shown: false, message: '没有画面开着这份文件，没亮。在回复里用话说清是哪一处。' };
       const told = views.map(({ session: from, away, old, trying, blank }) => ({ ...(from === session ? { here: true } : {}), ...(away ? { away } : {}), ...(old ? { old } : {}), ...(trying ? { trying } : {}), ...(blank ? { blank } : {}) }));
       // 哪个画面都画不出来的，不能说亮了。

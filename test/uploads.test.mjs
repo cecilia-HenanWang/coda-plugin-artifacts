@@ -13,6 +13,7 @@ import { createLost } from '../plugin/lib/lost.mjs';
 import { proposalsFor } from '../plugin/lib/proposals.mjs';
 import { filesHandler } from '../plugin/lib/service.mjs';
 import { ARTIFACT_KIND, BOARD_KIND, registerTools, TEXT_KIND } from '../plugin/lib/tools.mjs';
+import { createTuning } from '../plugin/lib/tuning.mjs';
 import { mockCoda, request, SAMPLE, tempDir, workspaceOf } from './support/mock-coda.mjs';
 
 const NOTE = '# 附件\n\n先备份，再发布。\n\n## 二\n\n完。\n';
@@ -251,6 +252,53 @@ test('登记以后里面的文件夹换成链接：读写照旧拒绝', async (t
   await assert.rejects(again.write(id, [{ op: 'update', path: 'text/body', patch: { text: '改\n' } }], { actor: 'person', session: 's1' }), { code: 'outside_workspace' });
   await assert.rejects(again.open({ session: 's1', path: file }), { code: 'outside_workspace' });
   assert.equal(await readFile(join(outside, 'note.md'), 'utf8'), '# 外面\n');
+});
+
+test('打开以后文件本身换成指到外面的链接：读写照旧拒绝，参数文件排先后也不去读外面的', async (t) => {
+  const w = await world(t);
+  const file = await put(join(w.up, 'd', 'note.md'), NOTE);
+  const tune = await put(join(w.up, 'feel.tune'), '{ "gravity": 1, "shake": 2 }\n');
+  const { id } = (await w.view.open(file)).body;
+  const tuned = (await w.view.open(tune, 's1', 'tune')).body;
+  const tuning = createTuning({ buffer: w.buffer, state: w.state, port: 0 });
+  t.after(() => tuning.close());
+  const names = async () => (await tuning.arranged(tuned.id, await w.buffer.snapshot(tuned.id))).documents.map((one) => one.path);
+  const before = await names();
+  assert.deepEqual(before, ['keys/gravity', 'keys/shake']);
+  const outside = await put(join(w.base, 'outside', 'note.md'), '# 外面\n');
+  const other = await put(join(w.base, 'outside', 'feel.tune'), '{ "shake": 2, "gravity": 1 }\n');
+  await rm(tune);
+  await symlink(other, tune);
+  assert.deepEqual(await names(), before);
+  await w.buffer.close();
+  await rm(file);
+  await symlink(outside, file);
+  const again = createBuffer({ host: w.mock.host, state: w.state });
+  t.after(() => again.close().catch(() => {}));
+  await assert.rejects(again.snapshot(id), { code: 'outside_workspace' });
+  await assert.rejects(again.write(id, [{ op: 'update', path: 'text/body', patch: { text: '改\n' } }], { actor: 'person', session: 's1' }), { code: 'outside_workspace' });
+  await assert.rejects(again.open({ session: 's1', path: file }), { code: 'outside_workspace' });
+  assert.equal(await readFile(outside, 'utf8'), '# 外面\n');
+});
+
+test('指给人看：上传目录里的只亮本会话开着的画面，别的会话的不亮、不报', async (t) => {
+  const w = await world(t);
+  const file = await put(join(w.up, 'note.md'), NOTE);
+  const { id } = (await w.view.open(file)).body;
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  const handler = filesHandler(w.buffer, w.comments, w.state);
+  const show = async (view, session) => {
+    await request(handler, 'GET', `/files/${id}/events?view=${view}`, undefined, { signal: controller.signal });
+    await request(handler, 'POST', `/files/${id}/focus`, { view, n: 1, session, visible: true, idle: 0, version: 1 });
+  };
+  const lit = async () => (await (await request(handler, 'GET', `/files/${id}/focus`)).json()).point;
+  await show('v1', 's1');
+  const theirs = await w.artifact('point', { file, at: '先备份' }, 's2');
+  assert.deepEqual([theirs.shown, theirs.views, await lit()], [false, undefined, null]);
+  await show('v2', 's2');
+  const mine = await w.artifact('point', { file, at: '先备份' }, 's2');
+  assert.deepEqual([mine.shown, mine.views], [true, [{ here: true }]]);
 });
 
 for (const [name, lay] of [

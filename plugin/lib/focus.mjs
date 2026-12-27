@@ -231,11 +231,11 @@ export function createFocus({ buffer, now = Date.now, timers = globalThis, limit
     /**
      * 助手指。`spots`：[{ anchor, label, location }]（适配器的 anchorFor）。回答画面 [{ session, away, old, trying, blank }]；没有画面开着就不记，回答空的。
      * 后三样有一样的，这会儿圈不出来（`blank`：为什么，画面自己说的）；还记着，画得出来了就亮。
-     * 断开不到 GRACE_MS 的算开着：多半在重连，连上就来取。
+     * 断开不到 GRACE_MS 的算开着：多半在重连，连上就来取。给了 `only` 就只认、只回答自报是这个会话的画面，一个都没有就不记（已经记下的那一处，同一份文件的画面都看得见）。
      */
-    point(id, { session, say, spots }) {
+    point(id, { session, say, spots, only }) {
       const file = files.get(id);
-      const open = [...file?.views.values() ?? []].filter((view) => !view.gone && (connected(view) || now() - view.goneAt < limits.grace));
+      const open = [...file?.views.values() ?? []].filter((view) => (only === undefined || view.session === only) && !view.gone && (connected(view) || now() - view.goneAt < limits.grace));
       if (open.length === 0) return [];
       if (file.emptyAt !== null) file.emptyAt = now(); // 说了亮着，就等满一整段：不然断线快满时来指的，人连回来时已经没了
       const before = file.point;
