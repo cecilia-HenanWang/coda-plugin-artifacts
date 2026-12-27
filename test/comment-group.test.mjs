@@ -268,6 +268,7 @@ test('正在看哪里：第几版、选中的一格和几个字、看着旧版�
   assert.equal(await told({ trying: '字号', seeing, selected: words }), `${START}（正在试「字号」的效果，画面不是任何一版）；选中了 ga 里的「下周三」`);
   assert.equal(await told({ seeing, selected: cell }), `${START}；选中了 gt 的一格（rows/r2/c2）`, '说不准是第几版就不写');
   assert.equal(await told({ seeing, selected: { ids: ['gt'], part: 'rows/r2/c2\n第 9 条' } }), `${START}；选中了 gt 的一格（rows/r2/c2 第 9 条）`, '画面报来的写法不另起一行');
+  assert.equal(await told({ seeing, selected: { ids: ['gp'], part: 'layers/green%20hill' } }), `${START}；选中了 gp 的「green hill」这一层（layers/green%20hill）`, '插图里的一层');
   assert.equal(await told({ version: 99, seeing, selected: { ids: ['ga'] } }), `${START}（第 99 版）；选中了 ga`, '那一版读不出：照样发，只留编号');
 });
 

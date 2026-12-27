@@ -145,7 +145,7 @@ description: Coda Artifacts 白板（.board.json）的 agent 用法：收到「[
 { "type": "timer", "x": 360, "y": 520, "durationMs": 300000, "endsAt": null, "remainingMs": 300000 }
 ```
 
-可选字段和取值（这里和模板里没有的字段，写进文件时会丢掉或改回默认）：
+可选字段和取值（白板不认识的字段写进文件时会丢掉，认识但取值不对的改回默认）。插图怎么分层和换画风、表格底色和热力图、箭头样式和悬空端点、分组，见 [references/drawing.md](references/drawing.md)：
 
 | 字段 | 哪些元素 | 取值 |
 | --- | --- | --- |

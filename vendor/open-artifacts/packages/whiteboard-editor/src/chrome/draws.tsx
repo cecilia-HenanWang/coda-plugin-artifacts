@@ -21,6 +21,7 @@ import { useTool } from '../state/tool.ts';
 import { mixInk, putSticker } from './act.ts';
 import { LayerList, LinkBox, MixBox, StickerBox, block } from './blocks.tsx';
 import type { Draws, Point } from './facts.ts';
+import { Looks } from './looks.tsx';
 import { wholeTextLink } from './read.ts';
 
 const sections = (): { id: ElementId; title: string; href: string }[] =>
@@ -137,6 +138,10 @@ export function createDraws(chrome: Chrome, touch: boolean): Draws {
         ))(host);
       }),
     mix: () => once('mix', () => block(() => <MixBox onAdd={mixInk} />)),
+    looks: () => sized((host) => {
+      const id = only();
+      return id === undefined ? () => undefined : block(() => <Looks id={id} />)(host);
+    }),
     layers: (at) => sized((host) => {
       const id = only();
       return id === undefined ? () => undefined : block(() => <Layers id={id} at={at} went={went} />)(host);

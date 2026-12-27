@@ -8,8 +8,11 @@ import { askText, deliveryText } from '../plugin/lib/comments.mjs';
 import { boardFormat } from '../plugin/lib/formats/board.mjs';
 import { markdownFormat } from '../plugin/lib/formats/markdown.mjs';
 import { anchorMessage, changeMessage, troubleMessage } from '../plugin/lib/notice.mjs';
-import { normalizeElement } from '../plugin/lib/oa/board-core.mjs';
+import { DRAWING_STYLES, elementLayers, normalizeElement } from '../plugin/lib/oa/board-core.mjs';
+import { editorSource } from './support/editor.mjs';
 import { toolName } from './support/mock-coda.mjs';
+
+const { restylable } = await editorSource()('whiteboard-editor/src/export/drawn-svg');
 
 const SKILL = new URL('../plugin/skills/board/SKILL.md', import.meta.url);
 /** 清单里带的全部技能的全文。 */
@@ -36,6 +39,37 @@ test('SKILL 的元素模板（note、shape、text、arrow、container、table、
     const { id: __, ...written } = documents.get(path);
     assert.deepEqual(stored, written, `${written.type} 写进文件再读回变了`);
   }
+});
+
+test('references/drawing.md 的例子照抄就能交：写进一块板再读回来字段都在，分层的认得出层，带画风的换得动', async () => {
+  const skill = await readFile(SKILL, 'utf8');
+  assert.match(skill, /\]\(references\/drawing\.md\)/);
+  const text = await readFile(new URL('references/drawing.md', SKILL), 'utf8');
+  const examples = [...text.matchAll(/```json\n([\s\S]*?)\n```/g)].map(([, json]) => JSON.parse(json));
+  assert.deepEqual(examples.map((data) => data.type), ['image', 'image', 'table', 'arrow', 'shape', 'shape']);
+  const ids = examples.map((_, index) => `n${index + 1}`);
+  const documents = new Map([['board/meta', { v: 1, title: '例子', order: ids }], ...examples.map((data, index) => [`elements/${ids[index]}`, { ...data, id: ids[index] }])]);
+  for (const [path, data] of documents) assert.equal(boardFormat.validate(path, data), undefined, path);
+  const read = parseBoardText(boardText(documents)).documents;
+  const svgOf = (src) => (src.includes(';base64,') ? Buffer.from(src.split(';base64,')[1], 'base64').toString() : decodeURIComponent(src.slice(src.indexOf(',') + 1)));
+  for (const id of ids) {
+    const written = documents.get(`elements/${id}`);
+    const stored = read.get(`elements/${id}`);
+    for (const [key, value] of Object.entries(written)) {
+      if (key === 'id') continue;
+      if (key === 'src') assert.equal(svgOf(stored.src), svgOf(value), `${id} 的图`);
+      else assert.deepEqual(stored[key], value, `${id}（${written.type}）的 ${key}`);
+    }
+  }
+  // 白板读进来会规整一遍，SVG 文字地址换成 base64：认层、换画风看的是规整后的。
+  const element = (id) => normalizeElement({ ...read.get(`elements/${id}`), id });
+  const layers = (id) => elementLayers(element(id)).layers.map((layer) => layer.id);
+  assert.deepEqual(layers('n1'), ['天空', '山', '地面']);
+  assert.deepEqual(layers('n2'), ['机房', '网关']);
+  assert.deepEqual(boardFormat.anchorFor(['n1/layers/天空'], read).location.part, 'layers/天空');
+  assert.deepEqual([...text.matchAll(/^\| `(\w+)`/gm)].map(([, style]) => style).filter((style) => style !== 'style').sort(), [...DRAWING_STYLES].sort(), '画风一个不少');
+  for (const id of ['n1', 'n2']) assert.equal(restylable(element(id)), true, `${id} 换得动画风`);
+  assert.doesNotMatch(text, /\blay\b/);
 });
 
 // 会话里的工具名：清单里 sessions 组的操作和流，按平台的规则 <命名空间>_<协议短名>_<操作或流名> 生成（[A-Za-z0-9_-] 以外换成 _）。

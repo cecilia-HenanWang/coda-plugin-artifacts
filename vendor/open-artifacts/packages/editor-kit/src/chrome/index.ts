@@ -74,6 +74,8 @@ export interface Opener {
   toggleOff?(): void;
   /** ＋ 里、被收进别的层时不办 `press`，把各行直接铺开。没有 `press` 又不 `unroll` 的，在那两处就用不了。 */
   unroll?: boolean;
+  /** 只对贴着选中那一条上的有用：点开的一层往离开选中那样东西的一边开，好看得见它变成什么样。 */
+  away?: boolean;
 }
 
 /**

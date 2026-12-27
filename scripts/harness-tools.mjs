@@ -1,12 +1,12 @@
 // 白板动手的地方（harness.mjs 的一部分，两种跑法都做）：底边、＋、贴着选中的那一条、右键，在真的页面上一样样点过。
 // 单独跑：HARNESS_ONLY=tools node scripts/harness.mjs [--ios]。给了 HARNESS_SHOTS_DIR 才逐张截图。
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { toolHands } from './board-hands.mjs';
 import { boardPages } from './harness-look.mjs';
 import { MOVES, SCENES, pathTo } from '../test/support/board-tools-moves.mjs';
 
-export const TOOLS_CHECKS = ['tools-bar', 'tools-put', 'tools-follow', 'tools-steps', 'tools-review-fits', ...(process.argv.includes('--ios') ? ['tools-undo-clear'] : []), 'tools-typing', 'tools-link', 'tools-others', 'tools-menu', 'tools-drag', 'tools-pen', 'tools-steady', 'tools-sticker', 'tools-eye', 'tools-moves'];
+export const TOOLS_CHECKS = ['tools-bar', 'tools-put', 'tools-follow', 'tools-steps', 'tools-review-fits', ...(process.argv.includes('--ios') ? ['tools-undo-clear'] : []), 'tools-typing', 'tools-link', 'tools-others', 'tools-menu', 'tools-drag', 'tools-pen', 'tools-steady', 'tools-sticker', 'tools-eye', 'tools-moves', 'tools-look', 'tools-layer'];
 
 const BOARD = 'tools.board.json';
 const shape = (id, x, y, more = {}) => ({ type: 'shape', kind: 'rounded', id, x, y, w: 180, h: 100, color: 'blue', text: `形状 ${id}`, ...more });
@@ -899,6 +899,117 @@ export async function toolsChecks(h) {
     if (origin !== null) await go(BOARD);
     must(bad.length === 0, `${bad.length} 行不对`, bad);
     return `${seen.length} 行都点得到，几下和表里一样；最多 ${Math.max(...seen.map(([, , clicks]) => clicks))} 下`;
+  });
+
+  // 下面两步用自己的分层插图板（画风、图里的一层），不动上面那块。
+  const layered = (...groups) => `data:image/svg+xml;base64,${Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 120">${groups.join('')}</svg>`).toString('base64')}`;
+  const block = (id, x, y, w, h, fill) => `<g id="${id}"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}"/></g>`;
+  const SKY = block('天空', 4, 4, 192, 66, '#bfe0f5');
+  const HOUSE = block('房子', 40, 62, 40, 44, '#d9734e');
+  const TREE = block('树', 120, 56, 30, 50, '#4a8f55');
+  const ART = '#root .wb-surface [data-wb-id="art"]';
+  const rectOf = (selector) => ev(`((r) => r ? { l: r.left, t: r.top, r: r.right, b: r.bottom } : null)(document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect())`);
+  /** 插图上按图里坐标的一点。 */
+  const onArt = async (x, y) => {
+    const r = await rectOf(ART);
+    return { x: r.l + ((r.r - r.l) * x) / 200, y: r.t + ((r.b - r.t) * y) / 120 };
+  };
+  const openArt = async (path) => {
+    await writeFile(join(h.WORKSPACE, path), JSON.stringify({ format: 'open-artifacts-whiteboard', version: 1, title: '插图', items: [{ type: 'image', id: 'art', x: 0, y: 0, w: 300, h: 180, src: layered(SKY, HOUSE, TREE) }] }, null, 2));
+    await go(path);
+    const { id } = await h.buffer.open({ session: h.SESSION, path });
+    return { id, saved: async () => JSON.parse(await readFile(join(h.WORKSPACE, path), 'utf8')).items.find((one) => one.id === 'art') };
+  };
+  const own2 = (id, label, run) => h.step(id, label, async () => {
+    try {
+      await size(own);
+      return await run();
+    } catch (error) {
+      await shot(`没过-${id}-${kind}`);
+      throw error;
+    } finally {
+      await ui.noLayer().catch(() => {});
+      for (let i = 0; i < 4; i += 1) await ui.escape().catch(() => {});
+      await ownSize();
+    }
+  });
+
+  await own2('tools-look', '插图的画风：那一层不盖住图（矮窗口也是），换一种写进文件，撤销变回来', async () => {
+    /** 在现在的窗口里开一份新板（图在正中）、点中插图、开画风。`spot` 每次换一处：同一个点紧接着点两下算双击，会进到层里。 */
+    const openLooks = async (path, spot) => {
+      const art = await openArt(path);
+      await h.mouseClick(await onArt(...spot));
+      await until('条上有「画风」', async () => (await ui.popIds())?.includes('look'));
+      await ui.open('look', '.cc-pop');
+      await until('七张小图都画出来了', () => ev(`document.querySelectorAll('${ui.layer('look')} .wb-looks img').length === 7`));
+      return art;
+    };
+    const close = async () => {
+      await ui.noLayer();
+      for (let i = 0; i < 2; i += 1) await ui.escape();
+    };
+    /** 画风那一层现在摆得对不对；回答它在图的哪边。 */
+    const clear = async (name) => {
+      const layer = await rectOf(ui.layer('look'));
+      const image = await rectOf(ART);
+      const seen = await ev(`({ w: innerWidth, h: innerHeight, height: document.querySelector('${ui.layer('look')}').offsetHeight, buttons: [...document.querySelectorAll('${ui.layer('look')} [data-look]')].map((node) => [node.offsetWidth, node.offsetHeight]) })`);
+      must(layer.l >= 0 && layer.t >= 0 && layer.r <= seen.w && layer.b <= seen.h, '画风那一层出了页面', { layer, seen });
+      must(layer.r <= image.l || layer.l >= image.r || layer.b <= image.t || layer.t >= image.b, '画风那一层盖住了图', { layer, image });
+      must(seen.height <= 156, '画风那一层高过 156', seen.height);
+      if (IOS) must(seen.buttons.every(([w, height]) => w >= 44 && height >= 44), '画风的钮不到 44', seen.buttons);
+      return `${name} 高 ${seen.height}，在图${layer.b <= image.t ? '上面' : layer.t >= image.b ? '下面' : '旁边'}`;
+    };
+    const short = IOS ? [375, 667] : [760, 640];
+    await size(short);
+    await openLooks('look-short.board.json', [150, 30]);
+    await shot(`画风-${short.join('x')}`);
+    const said = [await clear(short.join('×'))];
+    await close();
+    await size(own);
+    const art = await openLooks('look.board.json', [60, 90]);
+    await shot(`画风-${own.join('x')}`);
+    said.push(await clear(own.join('×')));
+    await ui.click(`${ui.layer('look')} [data-look="comic"]`);
+    await until('文件里换成了漫画', async () => (await art.saved()).style === 'comic');
+    await ui.noLayer();
+    await undo();
+    await until('撤销以后文件里没有画风了', async () => (await art.saved()).style === undefined);
+    return `${said.join('；')}；换成漫画写进了文件，撤销变回来`;
+  });
+
+  await own2('tools-layer', '图里的一层：双击进去说一句，批注记的是这一层；这层删了，卡片写找不到了，不挂到旁边那层', async () => {
+    const art = await openArt('layer.board.json');
+    await h.key('0', 'Digit0', 48, MOD);
+    await settled();
+    await h.mouseClick(await onArt(60, 90), 2);
+    await until('进到了层里', async () => (await ui.popIds())?.includes('hide'));
+    await ui.pop('say');
+    const typed = () => ev(`(() => { let node = document.activeElement; while (node?.shadowRoot?.activeElement) node = node.shadowRoot.activeElement; return node?.matches('textarea') ? node.value : null; })()`);
+    await until('开出留话框', async () => (await typed()) !== null);
+    await cdp.send('Input.insertText', { text: '房子窄一点' }, input());
+    await until('字进了框', async () => (await typed()) === '房子窄一点');
+    await enter();
+    const thread = async () => (await h.comments.list(art.id)).threads.find((one) => JSON.stringify(one).includes('房子窄一点'));
+    const made = await until('批注记下了', thread);
+    must(made.location?.part === 'layers/房子', '批注记的不是这一层', made.location);
+    for (let i = 0; i < 4; i += 1) await ui.escape();
+    /** 图钉离图里 (x, y) 那一点多远。 */
+    const away = async (x, y) => {
+      const pin = await h.deepCenter(`[data-comment-pin="${made.id}"]`);
+      const at = await onArt(x, y);
+      return Math.round(Math.hypot(pin.x - at.x, pin.y - at.y));
+    };
+    await until('图钉贴着房子的角', async () => (await away(80, 62)) < 40);
+    await h.buffer.write(art.id, [{ op: 'update', path: 'elements/art', patch: { src: layered(SKY, TREE) } }], { actor: 'agent', session: h.SESSION });
+    await until('图钉退到整张图的角上', async () => (await away(200, 0)) < 40);
+    must((await away(150, 56)) > 60, '图钉挂到了旁边那层');
+    await h.mouseClick(await h.deepCenter(`[data-comment-pin="${made.id}"]`));
+    const line = () => ev(`${h.DEEP}('[data-comment-said]')[0]?.textContent ?? null`);
+    await until('卡片上写着找不到了', async () => (await line()) === '原来说的那一层找不到了');
+    await shot(`层没了-${kind}`);
+    const kept = await thread();
+    must(kept.location?.part === 'layers/房子', '批注改记到别处了', kept.location);
+    return `批注记的是 ${made.location.part}；删掉以后卡片写「${await line()}」，图钉在整张图的角上`;
   });
 
   if (process.env.HARNESS_SHOTS_DIR) {

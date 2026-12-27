@@ -38,6 +38,8 @@ export interface Facts {
   /** 有图层的图：选中的就是它（`layered`），或在里面选中了一层（`layer`，值是这一层现在不能做的几件）。 */
   layered: boolean;
   layer: Partial<Record<LayerAction, string>> | null;
+  /** 选中的那张插图换得动画风，也没锁着。 */
+  styled: boolean;
   /** 手里拿着的工具；笔的颜色、粗细，拿的是不是橡皮。 */
   tool: ToolPick & { ink: InkColor; width: number; erasing: boolean };
   links: readonly LinkFact[];
@@ -116,6 +118,8 @@ export interface Draws {
   mix(): Mount;
   /** 一张图的各层；`at` 是指着哪，那里的几层排前面。 */
   layers(at: Point | null): Mount;
+  /** 一张插图的几种画风。 */
+  looks(): Mount;
 }
 
 /** 点了怎么办、自己画的怎么画：两样都由接线的那层给。 */

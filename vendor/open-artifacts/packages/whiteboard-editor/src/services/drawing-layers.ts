@@ -52,7 +52,6 @@ import {
   LAYER_REFUSAL_GAP_MS,
   drawingPointAt,
   drawingSlop,
-  isLayeredStyle,
   layerEditWait,
   layerHiddenMessage,
   layerMovedMessage,
@@ -90,7 +89,7 @@ function overlaps(a: LayerBox, b: LayerBox): boolean {
 }
 
 function readLayeredDrawing(element: ImageElement): LayeredDrawing | undefined {
-  if (!isLayeredStyle(imageDrawingLook(element))) return undefined;
+  if (element.video !== undefined || imageDrawingLook(element) === undefined) return undefined;
   const svg = decodeSvgDataUrl(element.src, true);
   const layers = svg === undefined ? undefined : drawingLayersOf(svg);
   const shapes = svg === undefined || layers === undefined ? undefined : drawingLayerShapesOf(svg);
@@ -188,7 +187,7 @@ export function layersAt(drawing: LayeredDrawing, point: Point, slop: number): D
   return drawingLayerHits(shapes, x, y, reach).flatMap((hit) => drawing.shown.filter((layer) => layer.n === hit.n));
 }
 
-function topLayerAt(drawing: LayeredDrawing, point: Point, slop: number): DrawingLayer | undefined {
+export function topLayerAt(drawing: LayeredDrawing, point: Point, slop: number): DrawingLayer | undefined {
   const { element, shapes } = drawing;
   const [x, y] = drawingPointAt(element, shapes.size, point);
   const shownHits = drawingLayerHits(shapes, x, y, drawingSlop(element, shapes.size, slop)).filter((hit) => drawing.shown.some((layer) => layer.n === hit.n));
