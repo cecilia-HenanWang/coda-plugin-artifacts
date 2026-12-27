@@ -435,7 +435,7 @@ export function filesPage({ container, load, thumbs, plan, create, adopt, sample
     return button;
   }
 
-  const openable = (path) => known.some((format) => format.extensions.some((end) => path.endsWith(end)));
+  const openable = (path) => formats.some((format) => format.extensions.some((end) => path.endsWith(end))); // 不列的格式写明了路径也打得开
   const opening = (path) => doing(`打开 ${path}`, '', () => open(path), { path });
   /** 写明了目录的路径，搜到的里头却没有它（装依赖的目录、整个被忽略的目录不列）：最上面给一行直接打开。 */
   const direct = (query, files) => {
@@ -447,7 +447,7 @@ export function filesPage({ container, load, thumbs, plan, create, adopt, sample
   async function offers(query) {
     const wanted = creatable.filter((format) => !state.shown || format.name === state.shown);
     const seen = new Set();
-    const asked = wanted.map((format) => planName(query, format.name, formats)).filter(({ path }) => path && !seen.has(path) && seen.add(path));
+    const asked = wanted.map((format) => planName(query, format.name, formats)).filter(({ path, format }) => path && formatOf(format)?.home.create && !seen.has(path) && seen.add(path));
     const plans = await Promise.all(asked.map((one) => plan({ name: query, format: one.format }).then((answer) => ({ ...one, ...answer }), () => null)));
     const parts = plans.filter((one) => one?.path && !one.reason).map((one) => {
       const { words } = formatOf(one.format);

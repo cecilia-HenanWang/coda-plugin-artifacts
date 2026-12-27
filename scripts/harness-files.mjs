@@ -460,13 +460,17 @@ async function steps() {
       await tab.close();
     }
   });
-  await step('参数文件不列：首页没有这一段，搜不到，新建里没有它，打它的名字说不能建', async () => {
+  await step('参数文件不列：首页没有这一段，搜不到，贴它的路径打得开；新建里没有它，打它的名字说不能建', async () => {
     await fill({ '路线图.board.json': FILES['画布.json.board.json'], 'game/feel.tune': '{"gravity":1800}\n', 'game/feel.md': '# 手感\n' });
     tab = await start({ width: 320, height: 680 });
     assert.deepEqual(await tab.all('.ca-files-kinds button'), ['全部', '白板', '文档']);
     assert.deepEqual(await tab.evaluate(`[...document.querySelectorAll('[data-path]')].map((one) => one.dataset.path).sort()`), ['game/feel.md', '路线图.board.json']);
     await tab.fill(FIND, 'feel');
     await until('搜到的只有文档', async () => (await tab.evaluate(`[...document.querySelectorAll('[data-path]')].map((one) => one.dataset.path).join()`)) === 'game/feel.md');
+    await tab.fill(FIND, 'game/feel.tune');
+    await until('贴路径给一行打开它', async () => await tab.evaluate(`Boolean(document.querySelector('[data-path="game/feel.tune"]'))`));
+    await tab.tap('[data-path="game/feel.tune"]');
+    assert.equal(await tab.opened(1), 'game/feel.tune');
     await tab.tap('.ca-files-new');
     assert.deepEqual(await tab.all('.ca-files-layer [data-kind]'), ['白板', '文档']);
     await tab.fill(NAME, 'x.tune');
