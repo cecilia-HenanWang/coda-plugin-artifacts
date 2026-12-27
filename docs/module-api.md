@@ -1893,6 +1893,7 @@ await notices.anchorNotice(id, { session, item });        // → { anchorNotice?
   - 给文件：`proposalFile`（试跑脚本的 `方案.json`），`compute`、`start` 单独写的另给 `computeFile`、`startFile`（脚本的 `--compute`、`--start`，要和 `proposalFile` 一起给；JSON 里已经有同名的一项就不能再给）。读法和脚本一样：JSON 里的 `file`、`thread`、`at`、`say` 不读，单独的函数文件开头的 BOM 和 `export default` 去掉。
   - 两个路径相对会话工作目录或为绝对路径，解开链接后要在工作目录之内（`outside_workspace`）。先看大小（超过整个方案上限的 4 倍是 `too_large`）再读；没有、不是文件是 `not_found`；不是 UTF-8、JSON 坏了是 `invalid`。
   - 读进来之后和直接给走同一套核对和存储：存的是内容，之后文件改了、删了都不影响面板。
+- 先打开文件。下面几条都照解开链接以后真正打开的那个文件的格式，不看 `file` 写的扩展名。
 - `thread` 和 `at` 恰好给一个。面板挂在整份上的格式（适配器的 `wholePanel`，现在是参数文件）新开一条时不用给 `at`，给了也不看。面板写法由 `checkProposal` 核对；格式给了 `panelGuide` 的，报错末尾带上它（白板指向技能 board 的 `references/tweak-panel.md`）。
 - 格式要收面板：适配器有 `kit` 和 `anchorFor`，没有的以 `invalid` 拒绝。
 - `thread`（线程编号或条目编号，和 `reply` 一样）：等于一次 `reply`（`result: done`，文字是 `say`，不给用标题）加一块面板，三样在批注队列的同一个任务里落下，面板存不下就什么都不记。登记到结果的条目记在面板的 `item` 上，采纳时的写入归到它。
@@ -2289,6 +2290,7 @@ applyWrites(docs, writes, { isPath: (path) => isPath(path) && isPersisted(path),
 3. Git 的任何一个分支、任何时候都没有提交过这个路径。合并时丢掉的那一边也算提交过；从工作树的根登记的（记着 `seat`），路径从仓库根数；说不准从哪儿数的，项目又是仓库里的子目录时，从仓库根数的和从子目录数的两种路径都查；
 4. 日子没满（见下面「倒计时和清掉」）；
 5. 有内容可找回。没留批注也没改过，而且一个字都没有、新建出来没动过，或是一个元素都没有的白板，不算有，倒计时和清掉照旧。留过批注、改过的，现在空了也列：那些在记录里。
+6. 「全部文件」列这种格式。先收起来的（现在是 `.tune`）不列，倒计时和清掉照旧；拿着编号来的 `/back` 照样放回。
 
 能列的一份，不列的理由只有一条：**装着它的那一份，这次自己也列着，或者它的文件现在就打得开。** 拿不准的一律列。
 
@@ -2319,7 +2321,7 @@ applyWrites(docs, writes, { isPath: (path) => isPath(path) && isPersisted(path),
 
 答复 `/lost` 之后顺手做，同时只做一趟，不让列表等它：
 
-- 上面前三样成立的（装在别处不列的、空的也算），Git 也问出来了，`takenAway` 为真：没有 `goneSince` 的记上现在；满 30 天的清掉。
+- 上面前三样成立的（装在别处不列的、空的、先收起来的格式也算），Git 也问出来了，`takenAway` 为真：没有 `goneSince` 的记上现在；满 30 天的清掉。
 - `takenAway` 不再为真的，或 Git 里查到这个路径提交过的，去掉 `goneSince`；下次从头算（那个分支后来没合并就删了，不会照老日子当场清掉）。重新打开那个文件也会去掉。
 - 没有人打开「全部文件」就不清。
 

@@ -47,11 +47,12 @@ async function proposal() {
 export const markdown = Object.freeze({
   name: 'markdown',
   extensions: ['.md'],
+  typed: TYPED,
   editor: { page: './editor-markdown/index.html', workers: null, global: 'codaMarkdown' },
   capabilities: ['text', 'comments', 'history', 'proposals', 'focus'],
   icon: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4',
   words: { file: '文档', one: '这份文档' },
-  home: { typed: TYPED, look: 'rows', create: true, art: sheet },
+  home: { look: 'rows', create: true, art: sheet },
   path: TEXT_PATH,
   // 第一个标题（规则见 text/title.mjs，和列表里的一样），没有用文件名。
   nameOf: (path, title) => title || stemOf({ typed: TYPED }, path.split('/').pop()) || '文档',

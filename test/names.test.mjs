@@ -89,20 +89,23 @@ test('左上角的名字和列表里的是同一个；没有标题用文件名�
   assert.equal(board.nameOf('x.board.json', '接口.json'), '接口');
 });
 
-test('两侧的格式说明对得上：打的扩展名一致，都带登记的那个', () => {
-  const home = allFormats().filter((format) => format.home);
-  assert.deepEqual(FORMATS.filter((one) => one.home).map(({ name, home: { typed } }) => [name, typed]), home.map(({ name, home: { typed } }) => [name, typed]));
-  for (const { extensions, home: { typed } } of home) for (const extension of extensions) assert.ok(typed.includes(extension));
-  for (const { typed } of home.map((one) => one.home)) for (const one of typed) assert.equal(one, one.toLowerCase());
+test('两侧的格式说明对得上：打的扩展名一致，都带登记的那个；首页不列的格式也有', () => {
+  assert.deepEqual(FORMATS.map(({ name, typed }) => [name, typed]), allFormats().map(({ name, typed }) => [name, typed]));
+  for (const { extensions, typed } of allFormats()) {
+    for (const extension of extensions) assert.ok(typed.includes(extension));
+    for (const one of typed) assert.equal(one, one.toLowerCase());
+  }
+  assert.deepEqual(allFormats().filter((one) => !one.home).map(({ name, typed }) => [name, typed]), [['tune', ['.tune']]]);
 });
 
 test('新建时打的每一种名字存成什么', () => {
-  const plan = (text, wanted = 'board') => planName(text, wanted, FORMATS.filter(({ home }) => home).map(({ name, extensions, home }) => ({ name, extensions, typed: home.typed })));
+  const plan = (text, wanted = 'board') => planName(text, wanted, FORMATS);
   const lands = {
     登录流程: ['board', '登录流程.board.json'], '登录流程.json': ['board', '登录流程.board.json'], '登录流程.board': ['board', '登录流程.board.json'],
     '登录流程.board.json': ['board', '登录流程.board.json'], 'a.json.board.json': ['board', 'a.board.json'], 'A.JSON': ['board', 'A.board.json'],
     '会议.md': ['markdown', '会议.md'], '会议.MD': ['markdown', '会议.md'], '会议.markdown': ['markdown', '会议.md'], 'docs/会议.md': ['markdown', 'docs/会议.md'],
     ' ./docs/ 草图 ': ['board', 'docs/草图.board.json'], '"v1.2"': ['board', 'v1.2.board.json'], 'docs//a': ['board', 'docs/a.board.json'],
+    'x.tune': ['tune', 'x.tune'], 'docs/手感.TUNE': ['tune', 'docs/手感.tune'],
   };
   for (const [text, [format, path]] of Object.entries(lands)) assert.deepEqual([plan(text).format, plan(text).path], [format, path], text);
   assert.deepEqual([plan('会议', 'markdown').path, plan('会议.json', 'markdown').path], ['会议.md', '会议.board.json']);

@@ -7,7 +7,7 @@ import { createComments, createRestorePoints, localDrafts, watchAgentStatus, WHO
 import type { AgentCapability, CommentsCapability, HistoryCapability } from '@openartifactsai/runtime';
 import { toast } from '@openartifactsai/ui';
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
-import { aboutOf } from './anchors.ts';
+import { aboutOf, joinedDrafts } from './anchors.ts';
 
 export interface TalkLayout {
   agent: { available: boolean; name: string; wakesIdle?: boolean };
@@ -36,9 +36,10 @@ export function createTalk(host: TalkHost): Talk {
   const restore = createRestorePoints({
     comments: () => host.comments, history: () => host.history, useHistoryAvailable: host.useHistoryAvailable, preview: host.preview, notify: (message) => toast.add(message),
   });
+  const drafts = localDrafts(host.scope);
   const comments: CommentsController<string> = createComments<string>({
     notify: (message) => toast.add(message),
-    // 只有整份这一处。以前写在行上、没发出去的几句也归到这里，发掉一句露出下一句。
+    // 只有整份这一处。
     parse: () => WHOLE_ARTIFACT,
     serialize: () => WHOLE_ARTIFACT,
     wholeArtifact: () => WHOLE_ARTIFACT,
@@ -52,7 +53,8 @@ export function createTalk(host: TalkHost): Talk {
     openPanel: host.openPanel,
     openLink: host.openLink,
     noun: '参数文件',
-    draftStore: () => localDrafts(host.scope),
+    // 以前写在行上、没发出去的几句，读回来时合成整份的一句。
+    draftStore: () => ({ ...drafts, read: () => joinedDrafts(drafts.read()) }),
   });
   void comments.start(host.comments);
   const stops = [

@@ -168,6 +168,7 @@ function serialize(documents, context) {
 export const tuneFormat = Object.freeze({
   name: 'tune',
   extensions: ['.tune'],
+  typed: ['.tune'],
   // 能把值推到运行中的画面上（lib/tuning.mjs）：propose 的回答带链接，服务多几条 live 路由。
   live: true,
   // 没有 home：先收起来，首页、最近、找回都不列（docs/module-api.md 第 18 节）。留在格式表里：按路径打得开，旧的批注、版本读得到。

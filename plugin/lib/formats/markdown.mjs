@@ -12,8 +12,8 @@ export { MAX_FILE_BYTES, TEXT_PATH } from './text-file.mjs';
 export const markdownFormat = Object.freeze({
   name: 'markdown',
   extensions: ['.md'],
+  typed: ['.md', '.markdown'],
   home: {
-    typed: ['.md', '.markdown'],
     headBytes: HEAD_BYTES,
     titleOf: titleOfText,
     blank: headingFor,

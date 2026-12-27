@@ -29,7 +29,7 @@ import { readMeta, registeredFile, workspaceOf } from './files.mjs';
 import { focusFor, MAX_SPOTS, sayOf } from './focus.mjs';
 import { boardFormat } from './formats/board.mjs';
 import { decodeDataUrl, elementForAgent, elementSummary as summary, isImageSource, isUploadSource, orderedIds, uploadSource } from './formats/board-elements.mjs';
-import { formatFor, formatOf } from './formats/index.mjs';
+import { formatOf } from './formats/index.mjs';
 import { checkVersion, groupVersions, readHistory, stateAt, submissionAt, withInputs } from './history.mjs';
 import { parseItem } from './items.mjs';
 import { createNotices } from './notice.mjs';
@@ -45,14 +45,6 @@ import { oneLine } from './text.mjs';
 export { ARTIFACT_KIND, BOARD_KIND, TEXT_KIND };
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
-/** 面板写法的说明在哪（各格式适配器的 panelGuide）：写错时的回答末尾带上；认不出格式、或这种格式还没有说明为 undefined。 */
-const panelGuideOf = (file) => {
-  try {
-    return formatOf(file).panelGuide;
-  } catch {
-    return undefined;
-  }
-};
 /** 一块面板新开批注时最多指着几处。 */
 const MAX_AT = 50;
 /** propose 回答里链接旁边的话。 */
@@ -287,12 +279,16 @@ export async function registerTools(host, { buffer, comments, proposals = propos
       const { thread, round } = parseItem(input.thread);
       return { file: meta.path, thread: await comments.agentResolve(meta.id, thread, round) };
     },
-    // 交出一块面板。先把能查的都查完（二选一、面板写法、格式收不收），再动账；回复、交办结果和面板在批注队列的同一个任务里落下。
+    // 交出一块面板。先把能查的都查完（格式收不收、二选一、面板写法），再动账；回复、交办结果和面板在批注队列的同一个任务里落下。
     // 不核对依据：读到的版本旧了也收，面板打开时按现在的样子算，别人改了什么由附带的告知说。
     async propose(input, session) {
       const { file, thread, at, say, proposalFile, computeFile, startFile, ...direct } = input;
+      // 要不要 at、挂在哪、写法说明在哪，都照打开的这个文件的格式（链接指到哪算哪），不看给的名字。
+      const meta = await fileOf({ file }, session);
+      const format = formatOf(meta.path);
+      if (!format.kit || !format.anchorFor) throw new BufferError('invalid', `${format.labels.file}这种文件还不支持可调的面板。要改就直接改，拿不准的在回复里问人`);
       // 面板挂整份的格式：不用给 at，给了也不看。
-      const whole = formatFor(String(file))?.wholePanel;
+      const whole = format.wholePanel;
       if (thread !== undefined ? at !== undefined : at === undefined && !whole) throw new BufferError('invalid', 'thread 和 at 要给一个、也只给一个：回一条批注用 thread，在元素上新开一条用 at');
       // 方案二选一：直接给，或给工作目录里试过的那份文件。读进来之后两条路一样，存的是内容。
       const given = Object.keys(direct).filter((key) => direct[key] !== undefined && direct[key] !== null);
@@ -307,13 +303,10 @@ export async function registerTools(host, { buffer, comments, proposals = propos
         if (!(error instanceof BufferError)) throw error;
         // 试的时候带了 --compute、交的时候漏了 computeFile，光看核对的话像是控件写错了。
         const forgot = proposalFile !== undefined && rest.compute === undefined ? 'proposalFile 里没有 compute，单独写在 .js 里的另给 computeFile' : undefined;
-        const more = [forgot, panelGuideOf(file)].filter(Boolean);
+        const more = [forgot, format.panelGuide].filter(Boolean);
         if (more.length === 0) throw error;
         throw new BufferError(error.code, [error.message, ...more].join('。'));
       }
-      const meta = await fileOf(input, session);
-      const format = formatOf(meta.path);
-      if (!format.kit || !format.anchorFor) throw new BufferError('invalid', `${format.labels.file}这种文件还不支持可调的面板。要改就直接改，拿不准的在回复里问人`);
       const text = say ?? panel.title;
       const readVersion = await runtime.wholeVersionOf(meta.id, session);
       const add = (where) => proposals.add(meta.id, { ...where, session, panel, readVersion, hold: true });

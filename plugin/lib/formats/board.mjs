@@ -135,8 +135,8 @@ const step = (anchor, old, now, by) => (old === null && fits(now, anchor) ? { an
 export const boardFormat = Object.freeze({
   name: 'board',
   extensions: ['.board.json'],
+  typed: BOARD_TYPED,
   home: {
-    typed: BOARD_TYPED,
     headBytes: 64 * 1024,
     titleOf: boardHeadTitle,
     thumb: boardThumb,

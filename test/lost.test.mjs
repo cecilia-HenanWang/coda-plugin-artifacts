@@ -204,17 +204,46 @@ for (const [path, second] of [['docs/计划.md', 'docs/计划 2.md'], ['图/流�
   });
 }
 
-test('参数文件不列在找回里（首页也不列）：记录原样留着，别的文件照常列、照常放回', async (t) => {
+test('参数文件不列在找回里（首页也不列）：记录原样留着，别的文件照常列、照常放回；拿着编号来的照样放回，取值、批注、版本都在', async (t) => {
   const env = await world(t);
   await env.tree('a');
-  const id = await env.look('a', '跳跃.tune', '{ "速度": 1000 }\n');
+  const id = await env.look('a', '参数/跳跃.tune', '{\n  "速度": 1e3,\n  "10": true,\n  "名字": "主角"\n}\n');
+  await env.comments.create(id, { anchor: '', label: '速度', location: { keys: ['速度'] }, text: 'a 说的', session: 'a' });
+  await env.buffer.write(id, [{ op: 'set', path: 'keys/重力', data: { value: 9.8 } }], { actor: 'agent', session: 'a' });
+  await env.buffer.flush(id);
   const doc = await env.look('a', '打算.md', '# 打算\n\n先做图片\n');
   await env.look('now', '开着.tune', '{ "速度": 1 }\n');
   await env.leave('a');
   assert.deepEqual((await env.list()).map((one) => one.id), [doc]);
   assert.deepEqual(await env.ask('/back', { id: doc }), { path: '打算.md' });
   assert.deepEqual(await env.list(), []);
-  assert.ok((await readLines(join(env.state, 'files', id, 'ops.jsonl'))).length > 0);
+  // 升级前就开着的页面手里有编号。那里已经有同名的照样先问，换个名字放扩展名留着。
+  await mkdir(join(env.main, '参数'));
+  await writeFile(join(env.main, '参数/跳跃.tune'), '{ "速度": 1 }\n');
+  assert.deepEqual(await env.ask('/back', { id }), { taken: true });
+  assert.deepEqual(await env.ask('/back', { id, rename: true }), { path: '参数/跳跃 2.tune' });
+  assert.equal(await readFile(join(env.main, '参数/跳跃 2.tune'), 'utf8'), '{\n  "10": true,\n  "名字": "主角",\n  "速度": 1000,\n  "重力": 9.8\n}\n');
+  assert.deepEqual(await env.said('参数/跳跃 2.tune'), ['a 说的']);
+  const back = await env.buffer.open({ session: 'now', path: '参数/跳跃 2.tune', only: undefined });
+  assert.equal((await readLines(join(env.state, 'files', back.id, 'ops.jsonl'))).filter((line) => line.actor === 'agent').length, 1);
+});
+
+test('参数文件不列，日子照算、到期照清；这一版之前就起算了的接着算', counts, async (t) => {
+  const env = await world(t);
+  await env.tree('a');
+  const fresh = await env.look('a', '新的.tune', '{ "速度": 1 }\n');
+  const counting = await env.look('a', '算着的.tune', '{ "速度": 2 }\n');
+  await env.leave('a');
+  const since = (days) => new Date(T0 + days * DAY).toISOString();
+  await writeFile(join(env.state, 'files', counting, 'meta.json'), JSON.stringify({ ...(await env.meta(counting)), goneSince: since(-29) }));
+  assert.deepEqual(await env.list(), []);
+  assert.deepEqual([(await env.meta(fresh)).goneSince, (await env.meta(counting)).goneSince], [since(0), since(-29)]);
+  env.clock.now = T0 + DAY;
+  assert.deepEqual(await env.list(), []);
+  assert.deepEqual([await env.kept(fresh), await env.kept(counting)], [true, false]);
+  env.clock.now = T0 + 30 * DAY;
+  await env.list();
+  assert.equal(await env.kept(fresh), false);
 });
 
 test('没有内容的不列：一个元素都没有的白板、一个字都没有的、新建出来没动过的；日子照算，到期照清。留过批注的空文件照列', counts, async (t) => {

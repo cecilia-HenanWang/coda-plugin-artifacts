@@ -97,7 +97,7 @@ test('批注里的链接：点了交给这一页去开', async (t) => {
   assert.deepEqual(['gravity', '%E9%87%8D%E5%8A%9B', '100%'].map(nameOfPlace), ['gravity', '重力', '100%'], '编了码的参数名也认，写坏的照原样');
 });
 
-test('写到一半的批注、「想怎么调」都留底：重新载入还在，别的文件看不到；以前写在行上的那几句归到整份那一框，一句不丢', async (t) => {
+test('写到一半的批注、「想怎么调」都留底：重新载入还在，别的文件看不到；以前写在各行上的几句合成整份的一句，写明各说的是哪几个参数，接着打字不会换成另一句', async (t) => {
   const client = slot();
   const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   t.after(() => (real ? Object.defineProperty(globalThis, 'localStorage', real) : delete globalThis.localStorage));
@@ -109,15 +109,29 @@ test('写到一半的批注、「想怎么调」都留底：重新载入还在�
   await new Promise((resolve) => setTimeout(resolve, 80));
   assert.deepEqual(client.kept.words.map(({ key }) => key).sort(), ['ca-drafts:["s","f"]', 'ca-drafts:tune:["s","f"]']);
   enter();
-  globalThis.localStorage.setItem('ca-drafts:["s","f"]', JSON.stringify({ drafts: [{ anchor: JSON.stringify({ keys: ['gravity'] }), text: '太重' }, { anchor: '', text: '整体太重' }] }));
+  const old = (keys, text, more = {}) => ({ anchor: keys ? JSON.stringify({ keys, ...more }) : '', text });
+  const keep = (drafts) => globalThis.localStorage.setItem('ca-drafts:["s","f"]', JSON.stringify({ drafts, replies: { t1: '好的' } }));
+  keep([{ ...old(['gravity'], '太重', { from: '主角' }), operation: 'op-1' }, old(null, '整体太重'), old(['a', 'b', 'c', 'd'], '一起调')]);
   const again = await open(t);
   assert.equal(again.source.wishDraft.read(), '疏一点');
-  const { store, draftIndex, isWholeAnchor } = again.talk.comments;
-  const shown = () => store.getState().drafts[draftIndex(store.getState().drafts, '')]?.text;
-  assert.ok(store.getState().drafts.every((one) => isWholeAnchor(one.anchor)));
-  assert.equal(shown(), '太重');
+  const { store } = again.talk.comments;
+  const shown = () => store.getState().drafts;
+  const all = 'gravity：太重\n整体太重\na、b、c 等 4 个：一起调';
+  assert.deepEqual([shown(), store.getState().replies], [[{ anchor: '', text: all }], { t1: '好的' }]);
+  for (const text of [`${all}，`, `${all}，行`]) {
+    store.getState().writeDraft('', text);
+    assert.deepEqual(shown(), [{ anchor: '', text }]);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  enter();
+  assert.deepEqual((await open(t)).talk.comments.store.getState().drafts, [{ anchor: '', text: `${all}，行` }], '存回去的就是这一份，再打开不再加名字');
   store.getState().writeDraft('', '');
-  assert.equal(shown(), '整体太重', '发掉一句，另一句接着在');
+  assert.deepEqual(shown(), []);
+  // 本来就只有整份那一句的原样留着，连同它发过一次的编号；存坏了的不碍事。
+  for (const [drafts, left] of [[[{ ...old(null, '整体太重'), operation: 'op-2' }], [{ anchor: '', text: '整体太重', operation: 'op-2' }]], [[old(['gravity'], '太重')], [{ anchor: '', text: 'gravity：太重' }]], [[null, 3, { anchor: '{', text: '认不出的' }, old(['x'], ''), old(null, '整体太重')], [{ anchor: '', text: '认不出的\n整体太重' }]], ['坏的', []]]) {
+    keep(drafts);
+    assert.deepEqual((await open(t)).talk.comments.store.getState().drafts, left);
+  }
   assert.equal((await open(t, { scope: '["s","g"]' })).source.wishDraft.read(), null);
 });
 

@@ -139,7 +139,7 @@ const ask = async (route, body) => {
   if (!response.ok) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
   return answer;
 };
-const plain = { ...FORMATS[1], name: 'plain', extensions: ['.note'], words: { file: '便笺', one: '这张便笺' }, home: { typed: ['.note'], look: 'rows', create: true } };
+const plain = { ...FORMATS[1], name: 'plain', extensions: ['.note'], typed: ['.note'], words: { file: '便笺', one: '这张便笺' }, home: { look: 'rows', create: true } };
 window.page = filesPage({
   container: document.getElementById('here'), phone: location.hash.includes('phone'), formats: three ? [...FORMATS, plain] : FORMATS,
   load: (body) => ask('files', body), thumbs: (paths) => ask('thumbs', { paths }), plan: (body) => ask('new', { ...body, dry: true }), create: (body) => ask('new', body),
@@ -443,7 +443,7 @@ async function steps() {
     await tab.close();
   });
   await step('多登记一种格式：不改这一页就有它的段、小图和新建；三种以上最上面有「最近」', async () => {
-    const off = registerFormat({ name: 'plain', extensions: ['.note'], labels: { file: '便笺' }, home: { typed: ['.note'], headBytes: 100, titleOf: (text) => text.split('\n')[0] || null, blank: (title) => `${title}\n` } });
+    const off = registerFormat({ name: 'plain', extensions: ['.note'], typed: ['.note'], labels: { file: '便笺' }, home: { headBytes: 100, titleOf: (text) => text.split('\n')[0] || null, blank: (title) => `${title}\n` } });
     try {
       await writeFile(join(workspace, '想法.note'), '第一行就是标题\n');
       tab = await start({ width: 320, height: 680, hash: 'three' });
@@ -460,7 +460,7 @@ async function steps() {
       await tab.close();
     }
   });
-  await step('参数文件不列：首页没有这一段，搜不到，新建里也没有', async () => {
+  await step('参数文件不列：首页没有这一段，搜不到，新建里没有它，打它的名字说不能建', async () => {
     await fill({ '路线图.board.json': FILES['画布.json.board.json'], 'game/feel.tune': '{"gravity":1800}\n', 'game/feel.md': '# 手感\n' });
     tab = await start({ width: 320, height: 680 });
     assert.deepEqual(await tab.all('.ca-files-kinds button'), ['全部', '白板', '文档']);
@@ -469,6 +469,12 @@ async function steps() {
     await until('搜到的只有文档', async () => (await tab.evaluate(`[...document.querySelectorAll('[data-path]')].map((one) => one.dataset.path).join()`)) === 'game/feel.md');
     await tab.tap('.ca-files-new');
     assert.deepEqual(await tab.all('.ca-files-layer [data-kind]'), ['白板', '文档']);
+    await tab.fill(NAME, 'x.tune');
+    await until('说不能新建', async () => (await tab.all(SAYS))[0] === '不能新建参数文件');
+    await tab.key('Enter');
+    await tab.tap('.ca-files-layer [data-kind="markdown"]');
+    await until('换成文档，去掉打的扩展名', async () => (await tab.all(SAYS))[0] === '存成 x.md');
+    assert.deepEqual([await has('x.tune'), await has('x.md'), await has('x.tune.md')], [null, null, null]);
     assert.deepEqual(tab.problems, []);
     await tab.close();
   });

@@ -32,6 +32,7 @@ const unsaidOf = (steps) => [...new Map(steps.map(({ key, write }) => {
 export const tune = Object.freeze({
   name: 'tune',
   extensions: ['.tune'],
+  typed: TYPED,
   editor: { page: './editor-tune/index.html', workers: null, global: 'codaTune' },
   capabilities: ['params', 'live', 'comments', 'history', 'proposals', 'focus'],
   icon: 'M4 8h8M18 8h2M4 16h2M12 16h8M12 8a3 3 0 1 0 6 0a3 3 0 1 0-6 0M6 16a3 3 0 1 0 6 0a3 3 0 1 0-6 0',

@@ -24,8 +24,6 @@ const REMEMBERED = 10_000;
 const NO_LINKS = new Set(['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EPERM']);
 
 const homes = () => allFormats().filter((format) => format.home);
-/** 新建时认扩展名要的那几样（planName）。 */
-const kinds = () => homes().map(({ name, extensions, home }) => ({ name, extensions, typed: home.typed }));
 
 /** 一次处理 `limit` 个，回答照原来的先后。 */
 async function each(items, limit, run) {
@@ -133,7 +131,7 @@ export function createHome({ state, list = listFiles, now = () => performance.no
       return null;
     }
   });
-  const nameOf = ({ format, path }) => stemOf(format.home, basename(path)) || basename(path);
+  const nameOf = ({ format, path }) => stemOf(format, basename(path)) || basename(path);
   /** 交给视图的一行。 */
   const rowOf = ({ path, format, at, aside }, title) => ({ path, format: format.name, title: title ?? nameOf({ format, path }), modifiedAt: new Date(at).toISOString(), ...(aside && { aside }) });
   const rowsOf = async (checkout, files) => {
@@ -203,7 +201,7 @@ export function createHome({ state, list = listFiles, now = () => performance.no
     const place = (name) => join(relative(checkout, parent), name);
     const wanted = stem + format.extensions[0];
     const same = (await readdir(parent, { withFileTypes: true }))
-      .filter(({ name }) => folded(name) === folded(wanted) || (formatFor(name) === format && folded(stemOf(format.home, name)) === folded(stem)))
+      .filter(({ name }) => folded(name) === folded(wanted) || (formatFor(name) === format && folded(stemOf(format, name)) === folded(stem)))
       .sort((a, b) => (b.name === wanted) - (a.name === wanted) || (a.name < b.name ? -1 : 1));
     const file = same.find((entry) => !entry.isDirectory());
     if (file) return { path: place(file.name), exists: true };
@@ -213,11 +211,11 @@ export function createHome({ state, list = listFiles, now = () => performance.no
 
   async function plan(checkout, { name, format }) {
     if (typeof name !== 'string' || !formatNamed(format).home?.blank) throw new BufferError('invalid', '要给出名字和能新建的格式');
-    const planned = planName(name, format, kinds());
+    const planned = planName(name, format, allFormats());
     const answer = { format: planned.format, forced: planned.forced };
     if (!planned.path) return { ...answer, path: null, exists: false, ...(planned.reason && { reason: planned.reason }) };
     const own = formatNamed(planned.format);
-    if (!own.home.blank) return { ...answer, path: null, exists: false, reason: `不能新建${own.labels.file}` };
+    if (!own.home?.blank) return { ...answer, path: null, exists: false, reason: `不能新建${own.labels.file}` };
     const missing = { ...answer, path: null, exists: false, reason: `没有 ${planned.dir} 这个文件夹` };
     let parent;
     try {
@@ -303,7 +301,7 @@ export function createHome({ state, list = listFiles, now = () => performance.no
       } catch (error) {
         return refuse(`${name} ${error instanceof BufferError ? error.message : '读不出来'}`);
       }
-      const stem = stemOf(format.home, name) || name;
+      const stem = stemOf(format, name) || name;
       const { reason, ...place } = await landing(checkout, dirname(real), format, stem);
       if (reason) return refuse(reason);
       if (!place.exists && !(await fitsDisk(join(checkout, place.path)))) return refuse('文件名太长了，改短一点再另存');

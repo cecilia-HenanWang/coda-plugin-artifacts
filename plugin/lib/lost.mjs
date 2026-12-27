@@ -137,8 +137,9 @@ export function createLost({ host, state, buffer, now = Date.now, git = runGit, 
   /** 最后的样子里列的时候要用的：{ title（和列文件时一个算法，读不出用文件名）, empty（没有内容可找回） }，记在 facts 上。 */
   async function lookOf({ meta, facts }) {
     if (facts.title === undefined) {
-      const { home } = formatOf(meta.path);
-      const stem = stemOf(home, basename(meta.path));
+      const format = formatOf(meta.path);
+      const { home } = format;
+      const stem = stemOf(format, basename(meta.path));
       const text = await textOf(meta).catch(() => null);
       // 一个字都没有、新建出来没动过、一个元素都没有的白板。留过批注、改过的不算：那些还在记录里。
       facts.empty = !facts.worth && text !== null && (text.trim() === '' || text === home.blank?.(stem) || home.thumb?.(text)?.blank === true);
@@ -153,12 +154,12 @@ export function createLost({ host, state, buffer, now = Date.now, git = runGit, 
     return (await each(ids, (id) => readMeta(state, id).catch(() => null))).filter((meta) => meta?.project?.id === project.id);
   };
 
-  /** 在 `checkout` 看来没了的：{ meta, facts }。原来的目录没了、有最后的样子（只打开看过的也有）、Git 里从来没有过。`committed`：查到提交过的那几份的编号，Git 问不出来为 null。 */
+  /** 在 `checkout` 看来没了的：{ meta, facts }。原来的目录没了、有最后的样子（只打开看过的也有）、Git 里从来没有过。列不列另说（list）。`committed`：查到提交过的那几份的编号，Git 问不出来为 null。 */
   async function goneFrom(checkout, metas) {
     const others = metas.filter((meta) => meta.checkout !== checkout);
     const dirs = [...new Set(others.map((meta) => meta.checkout))];
     const gone = new Set((await each(dirs, async (dir) => (await isGone(dir)) && dir)).filter(Boolean));
-    const mine = others.filter((meta) => gone.has(meta.checkout) && formatOf(meta.path).home);
+    const mine = others.filter((meta) => gone.has(meta.checkout));
     const committed = mine.length > 0 ? await committedOf(checkout, mine, git) : null;
     const lost = await each(mine.filter((meta) => !committed?.has(meta.id)), async (meta) => {
       const one = { meta, facts: await factsOf(meta) };
@@ -255,8 +256,8 @@ export function createLost({ host, state, buffer, now = Date.now, git = runGit, 
    * 放一个新文件，不覆盖：`parent` 里原来的名字，占着就 `名字 2`、`名字 3`……在这里留过批注或版本的名字也不用。`again`：原来的名字不试了。
    * 回答放在哪；要用原来的名字、那里却有了的为 null。一个名字只试一次，写的那一刻才被占的也往下数。
    */
-  async function placeIn(checkout, parent, { home }, name, text, again) {
-    const stem = stemOf(home, name);
+  async function placeIn(checkout, parent, format, name, text, again) {
+    const stem = stemOf(format, name);
     for (let n = again ? 2 : 1; n <= NAMES; n += 1) {
       const path = join(parent, n === 1 ? name : `${stem} ${n}${name.slice(stem.length)}`);
       if (!(await occupied(path))) {
@@ -315,7 +316,8 @@ export function createLost({ host, state, buffer, now = Date.now, git = runGit, 
       const { checkout, project } = await workspaceOf(host, session);
       const metas = await metasOf(project);
       const { lost, committed } = await goneFrom(checkout, metas);
-      const able = await each(lost, async (one) => {
+      // 「全部文件」不列的格式这里也不列；日子照算，到期照清，拿着编号来的照样放回。
+      const able = await each(lost.filter(({ meta }) => formatOf(meta.path).home), async (one) => {
         const left = committed && await takenAway(state, one.meta) ? daysLeft(one.meta, now()) ?? KEEP_DAYS : null;
         return left !== 0 && !(await heldBy(one, metas)) && !(await lookOf(one)).empty && { ...one, left };
       });

@@ -1,7 +1,7 @@
 // 整条走一遍（模块的 activate，转发口用空闲的端口）：助手交面板拿到链接 → 人点允许 → 页面拿到值 → 试着调 →
 // 采纳成版本 → 撤销、恢复 → 页面跟着回去；视图断开、外部改动、停模块和重启。
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { applyWrites, diffWrites } from '../plugin/lib/proposal/apply.mjs';
@@ -94,6 +94,23 @@ test('propose 的回答带现成的链接，助手只填端口；白板的回答
   const board = await env.call('propose', { file: 'board.board.json', at: 'n-goal', title: '挪', controls: [{ id: 'x', kind: 'slider', label: 'x', min: 0, max: 1, value: 0 }], compute: '() => []' })
     .catch((error) => ({ error }));
   assert.equal(board.live, undefined);
+});
+
+test('面板挂哪、要不要 at 照打开的那个文件说：链接叫参数文件、指到文档的照文档，反过来的照参数文件', async (t) => {
+  const env = await start(t);
+  await writeFile(join(env.workspace, 'notes.md'), '# 手感\n\n跳得高一点。\n');
+  await symlink(join(env.workspace, 'notes.md'), join(env.workspace, 'panel.tune'));
+  await symlink(env.path, join(env.workspace, '手感.md'));
+  const { at: _at, file: _file, ...rest } = PANEL;
+  await assert.rejects(env.call('propose', { ...rest, file: 'panel.tune', at: '没有这一句' }), { code: 'not_found' });
+  await assert.rejects(env.call('propose', { ...rest, file: 'panel.tune' }), { code: 'invalid', message: /thread 和 at/ });
+  await assert.rejects(env.call('propose', { ...rest, file: 'panel.tune', at: '跳得高一点', controls: [] }), { code: 'invalid', message: /技能 markdown/ });
+  assert.deepEqual((await env.call('threads', { file: 'notes.md', status: 'all' })).threads, []);
+  const { thread } = await env.call('propose', { ...rest, file: 'panel.tune', at: '跳得高一点' });
+  assert.equal((await env.call('thread', { file: 'notes.md', thread })).thread.location.text.quote, '跳得高一点');
+
+  const whole = await env.call('propose', { ...rest, file: '手感.md' });
+  assert.deepEqual((await env.call('threads', { file: 'feel.tune' })).threads.map((one) => [one.id, one.label]), [[whole.thread, '整份参数']]);
 });
 
 test('不给 at 也能交面板：挂在整份上，信里念整份，采纳写得进；thread 和 at 都给照旧不收，别的格式照旧要给', async (t) => {
