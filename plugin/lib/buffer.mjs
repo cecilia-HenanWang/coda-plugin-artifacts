@@ -22,13 +22,13 @@
 //   再核对 current、依据、ifMatch；文件读不了就以对应的问题码失败，什么也不写。
 // - 依据和操作编号（docs/runtime.md 第 3、5 节）：带 operation 的批先按版本记录认是不是受理过（认得就回答原来的结果，不再执行）；
 //   带 check 的批在同一个任务里、核对磁盘之后调它（判断在 runtime.mjs）。版本号和内存里的文档在同一步里前进。
-import { statSync, watch } from 'node:fs';
+import { realpathSync, statSync, watch } from 'node:fs';
 import { open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { BufferError, reusedOperation } from './errors.mjs';
-import { confine, fileDir, isTempOf, locateFile, readMeta, registerFile, registeredFile, sha256, tempPathOf, writeMeta } from './files.mjs';
+import { confine, fileDir, inside, isTempOf, locateFile, nameOf, readMeta, registerFile, registeredFile, sha256, tempPathOf, writeMeta } from './files.mjs';
 import { formatOf } from './formats/index.mjs';
 import { append as appendLines } from './jsonl.mjs';
 import { mergePatch } from './merge-patch.mjs';
@@ -169,7 +169,7 @@ export function createBuffer({ host, state, writeDelayMs = 300, idleMs = 10 * 60
   const textOf = async (meta) => {
     await confine(meta);
     const { text } = await readWithKey(join(meta.checkout, meta.path), formatOf(meta.path).decode);
-    if (text === null) throw new BufferError('not_found', `文件不存在：${meta.path}`);
+    if (text === null) throw new BufferError('not_found', `文件不存在：${nameOf(meta)}`);
     return text;
   };
 
@@ -235,7 +235,7 @@ export function createBuffer({ host, state, writeDelayMs = 300, idleMs = 10 * 60
     let { text, key } = await readWithKey(absolute, format.decode);
     // 文件和上次知道的不一样、版本记录里又有没写回的批：读到的可能是别人写了一半的，静下来再拿去恢复。
     if (format.partialReads && text !== null && sha256(text) !== meta.hash && await unwritten(id, format)) ({ text, key } = await readQuiet(absolute, format.decode));
-    if (text === null) throw new BufferError('not_found', `文件不存在：${meta.path}`);
+    if (text === null) throw new BufferError('not_found', `文件不存在：${nameOf(meta)}`);
     const parsed = format.parse(text);
     const done = await carryOn(meta, text, take);
     if (take) take.done = done;
@@ -640,7 +640,8 @@ export function createBuffer({ host, state, writeDelayMs = 300, idleMs = 10 * 60
       let ino;
       try {
         const stats = statSync(this.absolute, { bigint: true });
-        if (!stats.isFile()) return;
+        // 和 confine 同一条线：被换成指到登记的那个目录外面的链接的，不去盯外面那个。
+        if (!stats.isFile() || !inside(this.meta.checkout, realpathSync(this.absolute))) return;
         ino = stats.ino;
         watcher = watch(this.absolute, () => {
           if (this.fileWatcher === watcher) this.rearmIfReplaced();
@@ -1454,19 +1455,24 @@ export function createBuffer({ host, state, writeDelayMs = 300, idleMs = 10 * 60
         written = statKey(staged); // 改名不改 inode 和修改时间
         announced = await this.recordIntent(text, staged); // 在下面那一眼之前记，核对到改名之间不插别的
         // 改名前再看一眼（路径照样核对）：外部先改了就不覆盖，先合并（合并完还有没写回的改动会再排一次写回）。
-        const read = await this.readDisk();
-        const current = read.text;
-        const trusted = this.trusted(read);
-        if (current === null || !trusted || sha256(current) !== this.diskHash) {
+        // 磁盘上同一个文件可能有两份登记、两份缓冲（会话的根一个套着一个，或同一个目录的两种用法），对彼此都是外部：
+        // 这一眼到改名按磁盘上的路径排队，后存的看得到先存的。
+        const changed = await inLine(this.absolute, async () => {
+          const read = await this.readDisk();
+          const trusted = this.trusted(read);
+          if (read.text === null || !trusted || sha256(read.text) !== this.diskHash) return { ...read, trusted };
+          this.seenKey = read.key;
+          await rename(temp, this.absolute);
+          return null;
+        });
+        if (changed) {
           await rm(temp, { force: true }).catch(() => {}); // 清理失败不能挡住后面的恢复和合并
           for (const path of pending) this.dirty.add(path);
           if (announced) await this.cancelIntent();
-          if (!trusted) return this.hold(read.after); // 刚被动过、还没静过：这时合并可能合进半截，先等
-          this.seenKey = read.key;
-          return this.reconcile(current);
+          if (!changed.trusted) return this.hold(changed.after); // 刚被动过、还没静过：这时合并可能合进半截，先等
+          this.seenKey = changed.key;
+          return this.reconcile(changed.text);
         }
-        this.seenKey = read.key;
-        await rename(temp, this.absolute);
       } catch (error) {
         await rm(temp, { force: true }).catch(() => {}); // 清理失败不能盖掉原来的写回错误，也不能跳过下面的恢复和上报
         for (const path of pending) this.dirty.add(path);
@@ -1914,10 +1920,10 @@ export function createBuffer({ host, state, writeDelayMs = 300, idleMs = 10 * 60
                   later = await one.writeBack() === LATER;
                   if (!later) await one.retryLog();
                 } finally {
-                  if (!later && one.dirty.size > 0) unsaved.push({ id: one.id, path: one.meta.path });
+                  if (!later && one.dirty.size > 0) unsaved.push({ id: one.id, path: nameOf(one.meta) });
                 }
                 if (!later && one.dirty.size > 0) {
-                  throw new BufferError(one.problem?.code ?? 'write_failed', `${one.meta.path} 有改动没写回（${one.problem?.message ?? '原因不明'}），改动记在 ops.jsonl 里，下次载入时补写`);
+                  throw new BufferError(one.problem?.code ?? 'write_failed', `${nameOf(one.meta)} 有改动没写回（${one.problem?.message ?? '原因不明'}），改动记在 ops.jsonl 里，下次载入时补写`);
                 }
               } finally {
                 if (!later) one.close(); // 写回出错（如状态目录写不了）也照样关掉

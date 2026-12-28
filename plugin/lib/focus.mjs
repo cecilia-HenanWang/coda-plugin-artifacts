@@ -8,7 +8,8 @@
 // - 「多久前动的」由画面报上来的「多久没动」换算成模块的时刻：重连后重报一次、切到后台又回来，都不算动过。
 // - 报得太长（画面自己会先截短，这里兜底）：丢掉看着的，照收选中的；选中的也收不下就记成「不知道选着什么」。不能拒掉了事：上一次报的还在，助手会拿到更早选的另一个。
 //
-// 助手指着的，每份文件一份，后指的顶掉先指的。什么时候没：
+// 助手指着的，每份文件一份，后指的顶掉先指的。指的时候说了只给一个会话的（上传目录里的文件，大家共用），下面说的画面都只算这个会话的，
+// 别的会话来取、来收都当没有。什么时候没：
 // - 哪一处的内容被改了，哪一处就收掉（spotAfter：谁改的都算），一处不剩就整个没；没碰到的跟着挪；
 // - 人在任一个画面收掉、助手自己收掉；
 // - 最后一个画面断开满 GRACE_MS（平常的重连不到这么久；断着时又来指，从那一刻重新算）；
@@ -83,6 +84,8 @@ export function createFocus({ buffer, now = Date.now, timers = globalThis, limit
     return files.get(id);
   };
   const connected = (view) => view.streams > 0;
+  /** 这一处给不给会话 `session` 看：指的时候给了 `only` 的，只给那一个。 */
+  const meant = (point, session) => point?.only === undefined || point.only === session;
   const shows = (view) => connected(view) && view.visible && !view.old && !view.trying && !view.blank;
   const tell = (id) => {
     rev += 1;
@@ -96,7 +99,7 @@ export function createFocus({ buffer, now = Date.now, timers = globalThis, limit
     timers.clearTimeout(file.timer);
     file.timer = null;
     const at = now();
-    const views = [...file.views.values()];
+    const views = [...file.views.values()].filter((view) => meant(file.point, view.session));
     if (views.some(connected)) file.emptyAt = null;
     else file.emptyAt ??= at;
     if (file.point && file.litSince !== null) file.point.lit += at - file.litSince;
@@ -199,8 +202,8 @@ export function createFocus({ buffer, now = Date.now, timers = globalThis, limit
         } else {
           // 流没连着也报得来，说明画面还在（正在重连、从后台整个恢复）：断开的时间从这时重新算。
           if (!connected(view)) view.goneAt = now();
-          file.emptyAt = null;
           view.session = typeof body.session === 'string' ? body.session : null;
+          if (meant(file.point, view.session)) file.emptyAt = null;
           view.visible = body.visible === true;
           Object.assign(view, stageOf(body));
           view.blank = typeof body.blank === 'string' && body.blank !== '' ? body.blank.slice(0, 40) : null;
@@ -211,10 +214,10 @@ export function createFocus({ buffer, now = Date.now, timers = globalThis, limit
       settle(id);
       return { rev };
     },
-    /** 现在指着的：{ rev, point }，没有为 null。 */
-    current(id) {
+    /** 会话 `session` 的画面该亮着的：{ rev, point }，没有为 null。 */
+    current(id, session) {
       const point = files.get(id)?.point;
-      return { rev, point: point ? { id: point.id, session: point.session, over: point.over, say: point.say, spots: structuredClone(point.spots) } : null };
+      return { rev, point: point && meant(point, session) ? { id: point.id, session: point.session, over: point.over, say: point.say, spots: structuredClone(point.spots) } : null };
     },
     /**
      * 有画面报过的文件：[{ id, views: [{ session, away, old, trying, version, at, seeing, selected, lost? }] }]，不在这里排序、不核对谁能看。
@@ -231,17 +234,17 @@ export function createFocus({ buffer, now = Date.now, timers = globalThis, limit
     /**
      * 助手指。`spots`：[{ anchor, label, location }]（适配器的 anchorFor）。回答画面 [{ session, away, old, trying, blank }]；没有画面开着就不记，回答空的。
      * 后三样有一样的，这会儿圈不出来（`blank`：为什么，画面自己说的）；还记着，画得出来了就亮。
-     * 断开不到 GRACE_MS 的算开着：多半在重连，连上就来取。
+     * 断开不到 GRACE_MS 的算开着：多半在重连，连上就来取。给了 `only` 就只认、只回答自报是这个会话的画面，一个都没有就不记；记下了也只给它看。
      */
-    point(id, { session, say, spots }) {
+    point(id, { session, say, spots, only }) {
       const file = files.get(id);
-      const open = [...file?.views.values() ?? []].filter((view) => !view.gone && (connected(view) || now() - view.goneAt < limits.grace));
+      const open = [...file?.views.values() ?? []].filter((view) => meant({ only }, view.session) && !view.gone && (connected(view) || now() - view.goneAt < limits.grace));
       if (open.length === 0) return [];
       if (file.emptyAt !== null) file.emptyAt = now(); // 说了亮着，就等满一整段：不然断线快满时来指的，人连回来时已经没了
       const before = file.point;
       const same = before && before.session === session && before.say === say && isDeepStrictEqual(before.spots, spots);
       if (!same) {
-        file.point = { id: `p-${randomBytes(6).toString('hex')}`, session, say, spots, over: before !== null && (before.session !== session || before.over), lit: 0 };
+        file.point = { id: `p-${randomBytes(6).toString('hex')}`, session, only, say, spots, over: only === undefined && before !== null && (before.session !== session || before.over), lit: 0 };
         file.litSince = null;
         tell(id);
       } else {
@@ -255,7 +258,7 @@ export function createFocus({ buffer, now = Date.now, timers = globalThis, limit
     /** 助手自己收掉：回答 'cleared'，本来就没有回答 'none'，亮着的是别的会话指的不动、回答 'other'。 */
     unpoint(id, session) {
       const point = files.get(id)?.point;
-      if (!point) return 'none';
+      if (!point || !meant(point, session)) return 'none';
       if (point.session !== session) return 'other';
       clear(id, point.id);
       return 'cleared';

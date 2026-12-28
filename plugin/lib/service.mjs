@@ -42,7 +42,7 @@
 //   这种文件的事件流另带 { type: 'live', live: 状态 }（认的是 events 带的画面编号 view）
 import { documentHash } from './buffer.mjs';
 import { BufferError, ERRORS } from './errors.mjs';
-import { readMeta } from './files.mjs';
+import { nameOf, readMeta } from './files.mjs';
 import { focusFor } from './focus.mjs';
 import { boardFormat } from './formats/board.mjs';
 import { formatNamed } from './formats/index.mjs';
@@ -294,7 +294,7 @@ export function filesHandler(buffer, comments, state, { proposals = proposalsFor
         const format = formatNamed(body.format ?? boardFormat.name);
         const meta = await buffer.open({ session: body.session, path: body.path, only: format });
         // 顺便告诉它哪几块收着：编辑器画第一帧就照它摆。读不出当没收着。
-        return json({ ...meta, tucked: await tucked.get(format.name), tuckHint: !(await tucked.hinted()) });
+        return json({ ...meta, path: nameOf(meta), tucked: await tucked.get(format.name), tuckHint: !(await tucked.hinted()) });
       }
       if (request.method === 'POST' && url.pathname === '/tucked') {
         const body = await readBody(request);
@@ -340,7 +340,7 @@ export function filesHandler(buffer, comments, state, { proposals = proposalsFor
         }
         if (action === 'focus' && ['GET', 'POST'].includes(request.method)) {
           await readMeta(state, id); // 核对编号：别给没有的文件记一份
-          return json(request.method === 'GET' ? focus.current(id) : focus.report(id, await readBody(request)));
+          return json(request.method === 'GET' ? focus.current(id, url.searchParams.get('session')) : focus.report(id, await readBody(request)));
         }
         if (action === 'kept' && ['GET', 'POST'].includes(request.method)) return json(await (request.method === 'GET' ? kept.read(id) : kept.save(id, await readBody(request))));
         if (request.method === 'GET' && action === 'comments') {
